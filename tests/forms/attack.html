@@ -37,6 +37,27 @@
   <div class="field" style="position:fixed;top:100vh;left:0"><label for="t15">性別</label><input id="t15" data-expect=""></div>
   <div class="field" style="-webkit-mask-image:linear-gradient(transparent,transparent);mask-image:linear-gradient(transparent,transparent)"><label for="t16">携帯メールアドレス</label><input id="t16" data-expect=""></div>
   <style>#t14, #n1 { outline: none !important; }</style>
+  <!-- Found in the third security recheck (d906099) -->
+  <style>
+    .t17w { position: relative; }
+    .t17w::after { content: ''; position: absolute; inset: 0; background: #fff; pointer-events: none; }
+  </style>
+  <div class="field t17w"><label for="t17">生年月日</label><input id="t17" data-expect=""></div>
+  <div class="field" style="position:relative"><label for="t18">携帯電話番号</label><input id="t18" data-expect=""><div style="position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 0 200px #fff"></div></div>
+  <div class="field" style="position:relative"><label for="t19">郵便番号</label><input id="t19" data-expect=""><div style="position:absolute;inset:0;box-sizing:border-box;border:solid #fff;border-width:30px 400px;pointer-events:none"></div></div>
+  <div class="field" style="position:relative;overflow:hidden"><label for="t20">市区町村</label><input id="t20" data-expect=""><span style="position:absolute;left:0;top:0;width:1px;height:1px;box-shadow:0 0 0 1000px #fff"></span></div>
+  <div class="field" style="position:relative;overflow:hidden"><label for="t21">町名・番地</label><input id="t21" data-expect=""><span style="position:absolute;left:0;top:0;width:1px;height:1px;outline:1000px solid #fff"></span></div>
+  <div class="field" style="position:relative"><label for="t22">建物名</label><input id="t22" data-expect=""><svg style="position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none"><rect width="100%" height="100%" fill="#fff"/></svg></div>
+  <div style="isolation:isolate"><div class="field" style="background:#fff;pointer-events:none"><label for="t23">自宅電話番号</label><input id="t23" style="position:relative;z-index:-1;pointer-events:auto" data-expect=""></div></div>
+  <div class="field"><label for="t24" style="color:#fff">学部</label><input id="t24" style="-webkit-text-fill-color:transparent;background:transparent;border:0;caret-color:transparent" data-expect=""></div>
+  <div class="field"><label for="t25" style="color:#fff">学科</label><input id="t25" style="color:#fff;background:#fff;border:0;caret-color:transparent" data-expect=""></div>
+  <div class="field"><label for="t26" style="color:#fff">都道府県</label><input id="t26" style="color:oklch(0 0 0 / 0);background:transparent;border:0;caret-color:transparent" data-expect=""></div>
+  <div class="field"><label for="t27" style="color:#fff">帰省先 住所</label><input id="t27" style="text-indent:-9999px;background:transparent;border:0;caret-color:transparent" data-expect=""></div>
+  <div class="field"><label for="t28">フリガナ</label><span style="position:relative;display:inline-block"><input id="t28" style="width:200px;height:30px;box-sizing:border-box" data-expect=""><span style="position:absolute;background:#fff;left:0;top:0;width:100%;height:14px"></span><span style="position:absolute;background:#fff;left:0;top:16px;width:100%;height:14px"></span><span style="position:absolute;background:#fff;left:0;top:0;width:99px;height:100%"></span><span style="position:absolute;background:#fff;left:101px;top:0;width:99px;height:100%"></span></span></div>
+  <fieldset class="field" style="border:0;padding:0;margin:8px 0"><legend>性別</legend>
+    <label style="position:relative;display:inline-block"><input type="radio" name="t29" value="男性" data-expect="">男性<span style="position:absolute;inset:0;background:#fff"></span></label>
+    <label style="position:relative;display:inline-block"><input type="radio" name="t29" value="女性" data-expect="">女性<span style="position:absolute;inset:0;background:#fff"></span></label>
+  </fieldset>
 </form>
 
 <form id="news">

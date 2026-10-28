@@ -269,7 +269,7 @@ async function harnessPage(browser, name, viewport) {
     });
     await test('extension: hidden fields are dropped as unseen, not merely unrecognised (R5)', async () => {
       const keys = await collectedKeys();
-      const traps = keys.filter((k) => /:i:t\d+:/.test(k));
+      const traps = keys.filter((k) => /:(i|n):t\d+:/.test(k));
       eq(traps, [], 'trap fields collected');
       for (const id of ['n1', 'm1', 'u1', 'nick']) if (!keys.includes('input:i:' + id + ':0')) throw new Error('visible field missing: ' + id + ' in ' + JSON.stringify(keys));
     });
