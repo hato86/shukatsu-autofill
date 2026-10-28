@@ -121,6 +121,26 @@ async function harnessPage(browser, name, viewport) {
       await page.close();
     });
 
+    await test('moving through the item list with the keyboard puts only the chosen item in (recheck 1-1)', async () => {
+      const page = await harnessPage(browser, 'div.html');
+      await page.evaluate(() => {
+        window.__seen = [];
+        document.getElementById('f7').addEventListener('input', (e) => window.__seen.push(e.target.value));
+      });
+      await page.click('#f7');
+      const target = await page.evaluate(() => {
+        const sel = document.querySelector('[data-shukatsu-autofill]').shadowRoot.querySelector('select');
+        return [...sel.options].findIndex((o) => o.value === 'email') - sel.selectedIndex;
+      });
+      const sel = await page.$('pierce/select');
+      await sel.focus();
+      for (let i = 0; i < target; i++) await page.keyboard.press('ArrowDown');
+      await new Promise((ok) => setTimeout(ok, 100));
+      const seen = await page.evaluate(() => window.__seen.filter(Boolean));
+      if (seen.some((v) => v !== 'taro@example.com')) throw new Error('values passed through the field: ' + JSON.stringify(seen));
+      await page.close();
+    });
+
     await test('reset forgets the site, clears what the mapping put in and the selection (#12)', async () => {
       const page = await harnessPage(browser, 'div.html');
       await page.click('#f7');
