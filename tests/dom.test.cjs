@@ -1,0 +1,254 @@
+// Runs the form pages in headless Edge: once with the fake chrome API (tests/forms/harness.js)
+// and once with the real extension loaded, where fill.js runs in its isolated world.
+// Usage: node tests/dom.test.cjs   (exit 1 if any case fails)
+'use strict';
+const fs = require('fs'), path = require('path'), os = require('os');
+const { spawn } = require('child_process');
+const puppeteer = require(path.join(os.homedir(), 'node_modules', 'puppeteer-core'));
+
+const ROOT = path.resolve(__dirname, '..');
+const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
+const PORT = 5191;
+const BASE = 'http://127.0.0.1:' + PORT + '/tests/forms/';
+const PROFILE = {
+  lastName: '山田', firstName: '太郎', lastNameKana: 'ヤマダ', firstNameKana: 'タロウ', birth: '2003-04-05', gender: '男性',
+  email: 'taro@example.com', telMobile: '090-1234-5678', telHome: '03-1234-5678', postal: '160-0023', pref: '東京都',
+  city: '新宿区', street: '西新宿1-2-3', building: 'ハイツ101', university: '架空大学', faculty: '工学部', department: '情報工学科',
+  homePostal: '530-0001', homePref: '大阪府', homeCity: '大阪市北区', homeStreet: '梅田1-1-1',
+};
+
+let passed = 0;
+const failures = [];
+async function test(name, fn) {
+  try { await fn(); passed++; } catch (e) { failures.push(name + '\n    ' + String(e && e.stack || e).split('\n').slice(0, 4).join('\n    ')); }
+}
+function eq(got, want, label) {
+  const a = JSON.stringify(got), b = JSON.stringify(want);
+  if (a !== b) throw new Error((label ? label + ': ' : '') + 'want ' + b + ' got ' + a);
+}
+
+// The page's own [data-expect] fields, read from the page (main world).
+const readExpect = () => [...document.querySelectorAll('[data-expect]')]
+  .map((el) => ({ id: el.id, want: el.dataset.expect, got: el.type === 'radio' ? (el.checked ? 'checked' : '') : el.value }))
+  .filter((r) => r.want !== r.got);
+
+function startServer() {
+  return new Promise((resolve, reject) => {
+    const p = spawn(process.execPath, [path.join(ROOT, 'tools', 'serve.js'), String(PORT)], { stdio: ['ignore', 'pipe', 'inherit'] });
+    p.stdout.once('data', () => resolve(p));
+    p.once('error', reject);
+  });
+}
+
+// A copy of the extension that may run on the test server without a user gesture.
+function testExtension() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'autofill-ext-'));
+  for (const d of ['src', 'popup']) fs.cpSync(path.join(ROOT, d), path.join(dir, d), { recursive: true });
+  const m = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8'));
+  m.host_permissions = ['http://127.0.0.1/*', 'http://localhost/*'];
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(m));
+  return dir;
+}
+
+async function harnessPage(browser, name, viewport) {
+  const page = await browser.newPage();
+  if (viewport) await page.setViewport(viewport);
+  await page.goto(BASE + name, { waitUntil: 'load' });
+  await page.waitForFunction(() => globalThis.__done === true, { timeout: 5000 });
+  return page;
+}
+
+(async () => {
+  process.chdir(os.homedir()); // Edge fails to start from a long working directory
+  const server = await startServer();
+  const ext = testExtension();
+  const browser = await puppeteer.launch({
+    executablePath: EDGE, headless: true, userDataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'autofill-ud-')),
+    args: ['--no-first-run', '--disable-extensions-except=' + ext, '--load-extension=' + ext],
+  });
+  try {
+    // ---- with the fake chrome API -----------------------------------------------------
+    for (const name of ['table.html', 'dl.html', 'div.html', 'tricky.html']) {
+      await test('fills ' + name, async () => {
+        const page = await harnessPage(browser, name);
+        eq(await page.evaluate(readExpect), [], name);
+        eq(await page.title() === 'SUBMITTED', false, 'submitted');
+        await page.close();
+      });
+    }
+
+    await test('a run does not overwrite what the user changed after filling (decision B)', async () => {
+      const page = await harnessPage(browser, 'div.html');
+      const r = await page.evaluate(async () => {
+        document.getElementById('f1').value = '次郎';
+        await (__shukatsuAutofill.lastRun = __shukatsuAutofill.run());
+        return [document.getElementById('f1').value, document.getElementById('f2').value];
+      });
+      eq(r, ['次郎', '太郎']);
+      await page.close();
+    });
+
+    await test('synthetic events from the page cannot pick an item for a field', async () => {
+      const page = await harnessPage(browser, 'div.html');
+      const r = await page.evaluate(async () => {
+        const root = document.querySelector('[data-shukatsu-autofill]').shadowRoot;
+        const victim = document.getElementById('f10');
+        victim.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+        const sel = root.querySelector('select');
+        sel.disabled = false;
+        sel.value = 'birth';
+        sel.dispatchEvent(new Event('change'));
+        await new Promise((ok) => setTimeout(ok, 50));
+        return { value: victim.value, sites: JSON.stringify(__store.sites) };
+      });
+      eq(r, { value: '', sites: '{}' });
+      await page.close();
+    });
+
+    await test('a real click and keyboard still pick an item and remember it', async () => {
+      const page = await harnessPage(browser, 'div.html');
+      await page.click('#f7');
+      const target = await page.evaluate(() => {
+        const sel = document.querySelector('[data-shukatsu-autofill]').shadowRoot.querySelector('select');
+        return [...sel.options].findIndex((o) => o.value === 'email') - sel.selectedIndex;
+      });
+      const sel = await page.$('pierce/select');
+      await sel.focus();
+      for (let i = 0; i < target; i++) await page.keyboard.press('ArrowDown');
+      await new Promise((ok) => setTimeout(ok, 100));
+      const r = await page.evaluate(() => ({ value: document.getElementById('f7').value, sites: __store.sites['127.0.0.1'] }));
+      eq(r, { value: 'taro@example.com', sites: { 'input:i:f7:0': 'email' } });
+      await page.close();
+    });
+
+    await test('reset forgets the site, clears what the mapping put in and the selection (#12)', async () => {
+      const page = await harnessPage(browser, 'div.html');
+      await page.click('#f7');
+      await page.evaluate(() => __shukatsuAutofill.pick(document.getElementById('f7'), 'email2'));
+      eq(await page.evaluate(() => document.getElementById('f7').value), 'taro.m@example.jp', 'picked');
+      await page.click('pierce/button.reset');
+      await page.waitForFunction(() => !document.getElementById('f7').value, { timeout: 2000 });
+      const r = await page.evaluate(() => {
+        const root = document.querySelector('[data-shukatsu-autofill]').shadowRoot;
+        return { sites: JSON.stringify(__store.sites), disabled: root.querySelector('select').disabled, info: root.querySelector('.selinfo').textContent };
+      });
+      eq(r.sites, '{}');
+      eq(r.disabled, true, 'select disabled');
+      eq(/選んだ欄/.test(r.info), false, 'selection cleared: ' + r.info);
+      await page.close();
+    });
+
+    await test('the panel says why a field was not filled and moves to the next one (#14)', async () => {
+      const page = await harnessPage(browser, 'tricky.html');
+      const sum = await page.evaluate(() => document.querySelector('[data-shukatsu-autofill]').shadowRoot.querySelector('.sum').textContent);
+      if (!/入らなかった/.test(sum) || !/元から/.test(sum)) throw new Error('summary: ' + sum);
+      await page.click('pierce/button.next');
+      const r = await page.evaluate(() => ({ active: document.activeElement.id, info: document.querySelector('[data-shukatsu-autofill]').shadowRoot.querySelector('.selinfo').textContent }));
+      eq(r.active, 'ml_mail', 'first missed field');
+      if (!/上限/.test(r.info)) throw new Error('reason: ' + r.info);
+      await page.close();
+    });
+
+    await test('at 375px the panel is a small bar and closing keeps the outlines (#13)', async () => {
+      const page = await harnessPage(browser, 'div.html', { width: 375, height: 812 });
+      const r = await page.evaluate(() => {
+        const box = document.querySelector('[data-shukatsu-autofill]').shadowRoot.querySelector('.p').getBoundingClientRect();
+        return { area: (box.width * box.height) / (innerWidth * innerHeight), h: box.height };
+      });
+      if (r.area > 0.25 || r.h > 64) throw new Error('panel too big: ' + JSON.stringify(r));
+      await page.click('pierce/button.x');
+      const outline = await page.evaluate(() => document.getElementById('f1').style.outline);
+      if (!outline) throw new Error('outline removed on close');
+      await page.close();
+    });
+
+    // ---- popup (fake chrome API) --------------------------------------------------------
+    const popup = async (query) => {
+      const page = await browser.newPage();
+      await page.setViewport({ width: 380, height: 600 });
+      await page.goto('http://127.0.0.1:' + PORT + '/tests/popup-preview.html' + (query || ''), { waitUntil: 'load' });
+      await page.waitForFunction(() => document.querySelector('input[name="university"]') && document.body.dataset.ready === '1', { timeout: 5000 });
+      return page;
+    };
+
+    await test('popup saves while typing, without a save button (#11)', async () => {
+      const page = await popup();
+      await page.click('input[name="university"]', { clickCount: 3 });
+      await page.keyboard.type('別の大学');
+      await new Promise((ok) => setTimeout(ok, 100));
+      const r = await page.evaluate(() => ({ saved: __store.profile.university, status: document.getElementById('saved').textContent }));
+      eq(r.saved, '別の大学');
+      if (!/保存しました/.test(r.status)) throw new Error('status: ' + r.status);
+      await page.close();
+    });
+
+    await test('popup: when reading fails, nothing can overwrite the stored profile (#15)', async () => {
+      const page = await popup('?fail-get');
+      await page.click('input[name="university"]');
+      await page.keyboard.type('x');
+      await page.click('#fill');
+      await new Promise((ok) => setTimeout(ok, 100));
+      const r = await page.evaluate(() => ({ uni: __store.profile.university, injected: globalThis.__injected || 0, status: document.getElementById('status').textContent }));
+      eq(r.uni, '架空大学', 'profile untouched');
+      eq(r.injected, 0, 'no fill');
+      if (!/読み込めません/.test(r.status)) throw new Error('status: ' + r.status);
+      await page.close();
+    });
+
+    await test('popup: an empty profile says to register first and does not fill (#15)', async () => {
+      const page = await popup('?empty');
+      const hint = await page.evaluate(() => document.getElementById('hint').textContent);
+      if (!/登録/.test(hint)) throw new Error('hint: ' + hint);
+      await page.click('#fill');
+      await new Promise((ok) => setTimeout(ok, 100));
+      const r = await page.evaluate(() => ({ injected: globalThis.__injected || 0, active: document.activeElement.name }));
+      eq(r, { injected: 0, active: 'lastName' });
+      await page.close();
+    });
+
+    // ---- the real extension (isolated world) ------------------------------------------
+    const sw = await (await browser.waitForTarget((t) => t.type() === 'service_worker', { timeout: 8000 })).worker();
+    await sw.evaluate((p) => chrome.storage.local.set({ profile: p, sites: {} }), PROFILE);
+    const page = await browser.newPage();
+    await page.goto(BASE + 'attack.html', { waitUntil: 'load' });
+    await page.waitForFunction(() => document.getElementById('cross').contentWindow && document.getElementById('same').contentDocument.readyState === 'complete');
+    await sw.evaluate(async (url) => {
+      const [tab] = (await chrome.tabs.query({})).filter((t) => t.url === url);
+      await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ['src/core.js', 'src/fill.js'] });
+    }, BASE + 'attack.html');
+    await page.waitForFunction(() => document.getElementById('n1').value !== '', { timeout: 5000 }).catch(() => {});
+    await new Promise((ok) => setTimeout(ok, 300));
+
+    await test('extension: fills only fields the user can see, in the form in use (#2)', async () => {
+      eq(await page.evaluate(readExpect), []);
+    });
+    await test('extension: probing fields below the fold leaves the scroll position as it was', async () => {
+      eq(await page.evaluate(() => [scrollX, scrollY]), [0, 0]);
+    });
+    await test('extension: the same-origin frame is filled, the cross-origin frame is not (#16)', async () => {
+      const same = page.frames().find((f) => f.url().startsWith('http://127.0.0.1') && f.url().endsWith('frame.html'));
+      const cross = page.frames().find((f) => f.url().startsWith('http://localhost'));
+      eq(await same.evaluate(() => document.getElementById('fm').value), 'taro@example.com', 'same');
+      eq(await cross.evaluate(() => document.getElementById('fm').value), '', 'cross');
+    });
+    await test('extension: the page cannot reach or drive the panel (#1)', async () => {
+      const r = await page.evaluate(async () => {
+        const host = document.querySelector('[data-shukatsu-autofill]');
+        const nick = document.getElementById('nick');
+        nick.focus();
+        nick.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+        await new Promise((ok) => setTimeout(ok, 50));
+        return { host: !!host, root: host ? host.shadowRoot === null : null, nick: nick.value };
+      });
+      eq(r, { host: true, root: true, nick: '' });
+      const sites = await sw.evaluate(() => chrome.storage.local.get('sites'));
+      eq(sites.sites, {}, 'nothing saved');
+    });
+    await page.close();
+  } finally {
+    await browser.close();
+    server.kill();
+  }
+  console.log(passed + ' passed, ' + failures.length + ' failed');
+  if (failures.length) { console.log(failures.map((f) => '  x ' + f).join('\n')); process.exit(1); }
+})().catch((e) => { console.error(e); process.exit(1); });

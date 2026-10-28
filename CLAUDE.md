@@ -14,8 +14,9 @@
 ## 動かし方
 
 - 拡張機能として: `comet://extensions`（または `chrome://extensions`）でデベロッパーモードを入れ、「パッケージ化されていない拡張機能を読み込む」でこのフォルダを選ぶ。
-- テスト: `node tests/core.test.js`
-- フォームの通しテスト: `node tools/serve.js` を起動し、`http://127.0.0.1:5178/tests/forms/table.html`・`dl.html`・`div.html` を開く。下の欄に `OK n/n` が出れば全部入っている（`window.__check()` でも取れる）。期待値は各欄の `data-expect`。
+- テスト: `node tests/core.test.js`（判定と整形）と `node tests/dom.test.cjs`（ヘッドレス Edge。テスト用ページの通し、ポップアップ、本物の拡張を読み込んだ状態での攻撃ページ `tests/forms/attack.html`）。どちらも変えたら両方回す。
+- フォームを目で見る: `node tools/serve.js` を起動し、`http://127.0.0.1:5178/tests/forms/table.html`・`dl.html`・`div.html`・`tricky.html` を開く。下の欄に `OK n/n` が出れば全部入っている（`window.__check()` でも取れる）。期待値は各欄の `data-expect`。
+- テスト用ページは `chrome.__fake` を立てた偽の API で動き、パネルの Shadow DOM が open になり `__shukatsuAutofill.pick()` が使える。本物の拡張では closed で、パネルは `isTrusted` のイベントしか受けない。
 - ポップアップの見た目: `http://127.0.0.1:5178/tests/popup-preview.html`（偽の chrome API で動く。開発用）。
 - ブラウザペインで欄を選ぶ確認は、JS の `focus()` ではなく本物のクリックで行う（ペインにフォーカスがないと focusin が来ない）。
 

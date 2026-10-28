@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>テスト: 崩れやすい作り</title>
+<style>
+  body { font-family: sans-serif; margin: 16px; }
+  th { text-align: left; background: #eef; padding: 4px; }
+  section { margin: 16px 0; }
+  #result { white-space: pre; background: #ffe; padding: 8px; }
+</style>
+</head>
+<body>
+<h1>崩れやすい作りのフォーム</h1>
+<form onsubmit="document.title='SUBMITTED';return false;">
+
+<!-- QA #1: labels separated only by <br>; the text after a field is the next field's label -->
+<section id="s-br">
+<label>電話番号</label><input id="br_tel" data-expect="09012345678"><br>
+<label>メール</label><input id="br_mail" data-expect="taro@example.com"><br>
+氏名 <input id="br_name" data-expect="山田　太郎"><br>
+郵便番号 <input id="br_zip" data-expect="1600023"><br>
+学校名 <input id="br_school" data-expect="架空大学">
+</section>
+
+<!-- QA #3: current and home address side by side -->
+<section id="s-side">
+<table>
+  <tr><th colspan="2">現住所</th><th colspan="2">帰省先</th></tr>
+  <tr><th>郵便番号</th><td><input id="sd_zip" data-expect="1600023"></td><th>郵便番号</th><td><input id="sd_hzip" data-expect="5300001"></td></tr>
+  <tr><th>住所</th><td><input id="sd_addr" data-expect="東京都新宿区西新宿1-2-3 ハイツ101"></td><th>住所</th><td><input id="sd_haddr" data-expect="大阪府大阪市北区梅田1-1-1"></td></tr>
+</table>
+</section>
+
+<!-- QA #3: rowspan headings -->
+<section id="s-rowspan">
+<table>
+  <tr><th rowspan="2">現住所</th><th>郵便番号</th><td><input id="rs_zip" data-expect="1600023"></td></tr>
+  <tr><th>住所</th><td><input id="rs_addr" data-expect="東京都新宿区西新宿1-2-3 ハイツ101"></td></tr>
+  <tr><th rowspan="2">帰省先</th><th>郵便番号</th><td><input id="rs_hzip" data-expect="5300001"></td></tr>
+  <tr><th>住所</th><td><input id="rs_haddr" data-expect="大阪府大阪市北区梅田1-1-1"></td></tr>
+</table>
+</section>
+
+<!-- QA #9: radios with the text right after them, no <label> -->
+<section id="s-radio">
+<div>性別</div>
+<div><input type="radio" name="sx" value="1" id="sx1" data-expect="checked">男性 <input type="radio" name="sx" value="2" id="sx2" data-expect="">女性 <input type="radio" name="sx" value="3" id="sx3" data-expect="">回答しない</div>
+</section>
+
+<!-- Decision A: a pair with one box already filled is left alone as a whole -->
+<section id="s-partial">
+<div>氏名（もう一度）</div>
+<div><input id="pa_sei" placeholder="姓" value="佐藤" data-expect="佐藤"><input id="pa_mei" placeholder="名" data-expect=""></div>
+<div>郵便番号（もう一度）</div>
+<div><input id="pa_zip1" value="999" data-expect="999"> - <input id="pa_zip2" data-expect=""></div>
+</section>
+
+<!-- Decision C: a value longer than maxlength is not put in -->
+<section id="s-maxlen">
+<div>メールアドレス（確認用）</div>
+<div><input id="ml_mail" maxlength="5" data-expect=""></div>
+</section>
+
+<!-- QA #2, #4, #5, #8 inside a real page -->
+<section id="s-misc">
+<table>
+  <tr><th>保護者氏名</th><td><input id="parent" data-expect=""></td></tr>
+  <tr><th>高等学校名</th><td><input id="hs" data-expect=""></td></tr>
+  <tr><th>ふりがな（カタカナ）</th><td><input id="kana_kata" data-expect="ヤマダ　タロウ"></td></tr>
+  <tr><th>生年月日</th><td><input id="birth_ph" placeholder="YYYY/MM/DD" data-expect="2003/04/05"></td></tr>
+  <tr><th>市区町村・番地</th><td><input id="citystreet" data-expect="新宿区西新宿1-2-3"></td></tr>
+  <tr><th>建物名</th><td><input id="bldg" data-expect="ハイツ101"></td></tr>
+</table>
+</section>
+
+<p><button type="submit">送信</button></p>
+</form>
+<pre id="result">running</pre>
+<script src="harness.js"></script>
+<script src="../../src/core.js"></script>
+<script src="../../src/fill.js"></script>
+</body>
+</html>

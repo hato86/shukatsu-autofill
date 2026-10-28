@@ -9,8 +9,8 @@
 <body>
   <header class="top">
     <div class="actions">
-      <button type="button" id="fill" class="primary">入力</button>
-      <p class="hint">開いているページのフォームに入れます。送信はしません。<span id="shortcut-line">ショートカット: <kbd id="shortcut"></kbd></span></p>
+      <button type="button" id="fill" class="primary">自動入力</button>
+      <p class="hint" id="hint"></p>
     </div>
     <p id="status" role="status" class="status"></p>
   </header>
@@ -20,8 +20,8 @@
   </form>
 
   <footer class="bottom">
-    <button type="submit" form="profile" id="save">保存</button>
-    <p class="hint">この端末のブラウザにだけ保存します。外には送りません。</p>
+    <p id="saved" role="status" class="saved"></p>
+    <p class="hint">入力した内容は自動で保存されます。この端末のブラウザにだけ置き、外には送りません。</p>
   </footer>
 
   <script src="../src/core.js"></script>

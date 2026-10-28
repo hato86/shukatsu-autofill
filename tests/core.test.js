@@ -74,9 +74,78 @@ test('fullname attribute is not a part (lname inside fulLNAMe)', () => {
   assert.equal(part({ attr: 'p_fname' }), 'firstName');
 });
 test('"市区町村以下" is everything after the prefecture', () => {
-  assert.equal(base({ row: '住所（市区町村以下）' }), 'cityStreet');
-  assert.equal(base({ row: '帰省先 市区町村以降' }), 'homeCityStreet');
-  assert.equal(C.valueFor('cityStreet', { city: '新宿区', street: '西新宿1-2-3', building: 'ハイツ101' }, {}), '新宿区西新宿1-2-3 ハイツ101');
+  assert.equal(base({ row: '住所（市区町村以下）' }), 'cityRest');
+  assert.equal(base({ row: '帰省先 市区町村以降' }), 'homeCityRest');
+  assert.equal(C.valueFor('cityRest', { city: '新宿区', street: '西新宿1-2-3', building: 'ハイツ101' }, {}), '新宿区西新宿1-2-3 ハイツ101');
+});
+test('combined address headings keep every part they name (QA #8)', () => {
+  assert.equal(base({ row: '市区町村・番地' }), 'cityStreet');
+  assert.equal(base({ row: '番地・建物名' }), 'streetBuilding');
+  assert.equal(base({ row: '帰省先 市区町村・番地' }), 'homeCityStreet');
+  const p = { city: '新宿区', street: '西新宿1-2-3', building: 'ハイツ101' };
+  assert.equal(C.valueFor('cityStreet', p, {}), '新宿区西新宿1-2-3');
+  assert.equal(C.valueFor('streetBuilding', p, {}), '西新宿1-2-3 ハイツ101');
+});
+test('the label beats the attribute; address1-3 alone are city/street/building', () => {
+  assert.equal(base({ own: '番地', attr: 'address1' }), 'street');
+  assert.equal(base({ attr: 'address1' }), 'city');
+  assert.equal(base({ attr: 'address2' }), 'street');
+  assert.equal(base({ attr: 'address3' }), 'building');
+  assert.equal(base({ row: 'メールアドレス', attr: 'mail_conf' }), 'emailConfirm');
+});
+test('fields about other people, other schools or wishes are left alone (QA #2)', () => {
+  for (const row of ['保護者氏名', '緊急連絡先 氏名', '緊急連絡先 電話番号', '高等学校名', '学校名（高校）', '大学院名',
+    '出身地（都道府県）', '希望勤務地（都道府県）', '保証人 住所', '高校 卒業年月', '父 氏名', '推薦者 氏名']) {
+    assert.equal(base({ row }), null, row);
+  }
+  assert.equal(base({ row: '出身大学' }), 'university');
+});
+test('kana style: an explicit カタカナ/ひらがな beats the word ふりがな (QA #4)', () => {
+  const K = { lastNameKana: 'ヤマダ' };
+  const v = (text) => C.valueFor('lastNameKana', K, { text });
+  assert.equal(v('ふりがな（カタカナ）'), 'ヤマダ');
+  assert.equal(v('ふりがな（全角カナ）'), 'ヤマダ');
+  assert.equal(v('よみがな（全角カタカナ）'), 'ヤマダ');
+  assert.equal(v('フリガナ（ひらがな）'), 'やまだ');
+  assert.equal(v('ふりがな'), 'やまだ');
+  assert.equal(v('フリガナ（半角カナ）'), 'ﾔﾏﾀﾞ');
+});
+test('date formats from placeholders anywhere in the text (QA #5)', () => {
+  const val = (slot, hints) => C.valueFor(slot, { birth: '2003-04-05', grad: '2027-03' }, hints);
+  assert.equal(part({ row: '生年月日', own: 'YYYY/MM/DD' }), null);
+  assert.equal(part({ row: '生年月日', own: 'yyyy-mm-dd' }), null);
+  assert.equal(part({ row: '卒業予定', own: 'yyyy/mm' }), null);
+  assert.equal(val('birth', { placeholder: 'YYYY/MM/DD' }), '2003/04/05');
+  assert.equal(val('birth', { placeholder: 'yyyy-mm-dd' }), '2003-04-05');
+  assert.equal(val('birth', { placeholder: '例）20000101' }), '20030405');
+  assert.equal(val('birth', { placeholder: '西暦8桁（例：20000101）' }), '20030405');
+  assert.equal(val('grad', { placeholder: '例）202703' }), '202703');
+  assert.equal(val('grad', { placeholder: 'yyyy/mm' }), '2027/03');
+});
+test('field keys: positional keys carry the path and label (QA #7)', () => {
+  const keys = C.fieldKeys([
+    { tag: 'input', name: 'mail' }, { tag: 'input', name: 'mail' },
+    { tag: 'input', id: 'school' }, { tag: 'input', id: 'f-12345' },
+    { tag: 'input', path: '/a', label: '学校名' }, { tag: 'input', path: '/a', label: '学校名' },
+    { tag: 'input', path: '/b', label: '学校名' }, { tag: 'input', path: '/a', label: '生年月日' },
+  ]);
+  assert.equal(keys[0], 'input:n:mail:0');
+  assert.equal(keys[1], 'input:n:mail:1');
+  assert.equal(keys[2], 'input:i:school:0');
+  assert.notEqual(keys[4], keys[5]);
+  assert.notEqual(keys[4], keys[6]);
+  assert.notEqual(keys[4], keys[7]);
+  assert.ok(keys[3].startsWith('input:p:'), 'generated ids fall back to position');
+  assert.ok(keys.every((k) => k.length <= C.MAX_KEY_LENGTH));
+  assert.ok(C.fieldKeys([{ tag: 'input', name: 'x'.repeat(1000) }])[0].length <= C.MAX_KEY_LENGTH);
+});
+test('runIds group split fields so a half-filled pair is treated as one (decision A)', () => {
+  assert.deepEqual(C.runIds([{ base: 'name', group: 1 }, { base: 'name', group: 1 }, null, { base: 'email', group: 2 }, { base: 'name', group: 3 }]), [0, 0, null, 1, 2]);
+});
+test('sanitizeSites cannot be used to set a prototype', () => {
+  const s = C.sanitizeSites(JSON.parse('{"__proto__":{"k":"email"},"constructor":{"k":"email"},"ok.example.jp":{"k":"email"}}'));
+  assert.equal(s.k, undefined);
+  assert.deepEqual(Object.keys(s), ['ok.example.jp']);
 });
 test('name part from the row when the row names only one', () => {
   assert.equal(part({ row: 'お名前（姓）' }), 'lastName');

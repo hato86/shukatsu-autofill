@@ -1,16 +1,23 @@
-// Popup: edit the profile and fill the current tab.
+// Popup: edit the profile (saved as you type) and fill the current tab.
 (function () {
   'use strict';
   const C = globalThis.AutofillCore;
   const form = document.getElementById('profile');
   const statusEl = document.getElementById('status');
+  const savedEl = document.getElementById('saved');
+  const hintEl = document.getElementById('hint');
+  const fillBtn = document.getElementById('fill');
 
   // Fields that read naturally at full width; the rest sit two per row.
   const WIDE = new Set(['email', 'email2', 'street', 'building', 'addressKana', 'university', 'department', 'homeStreet', 'homeBuilding']);
 
-  function setStatus(text, isError) {
-    statusEl.textContent = text;
-    statusEl.classList.toggle('error', !!isError);
+  // Set when the stored profile could not be read: saving now would replace it with blanks.
+  let loadFailed = false;
+  let shortcut = '';
+
+  function setStatus(el, text, isError) {
+    el.textContent = text;
+    el.classList.toggle('error', !!isError);
   }
 
   function build() {
@@ -35,7 +42,7 @@
         for (const o of f.options) {
           const opt = document.createElement('option');
           opt.value = o;
-          opt.textContent = o || '選択しない';
+          opt.textContent = o || '未登録';
           input.append(opt);
         }
       } else {
@@ -59,31 +66,60 @@
     return C.sanitizeProfile(out);
   }
 
+  const isEmptyProfile = () => !Object.keys(read()).length;
+
+  // The fill button explains itself next to it instead of being disabled (it stays reachable by Tab).
+  function refreshHint() {
+    let reason = '';
+    if (loadFailed) reason = '保存済みのプロフィールを読み込めないので、自動入力と保存を止めています。';
+    else if (isEmptyProfile()) reason = 'まず下の項目を登録してください。登録すると、開いているページのフォームに入れられます。';
+    fillBtn.setAttribute('aria-disabled', reason ? 'true' : 'false');
+    hintEl.textContent = reason || '開いているページのフォームに入れます。送信はしません。' + (shortcut ? 'ショートカット: ' + shortcut : '');
+  }
+
   async function load() {
     const got = await chrome.storage.local.get('profile');
     const p = C.sanitizeProfile(got.profile);
     for (const k of C.PROFILE_KEYS) form.elements[k].value = p[k] || '';
   }
 
-  async function save() {
-    await chrome.storage.local.set({ profile: read() });
+  let pending = Promise.resolve();
+  function save() {
+    if (loadFailed) return Promise.reject(new Error('読み込めていないので保存しません'));
+    // Queue writes so an older value never lands after a newer one.
+    pending = pending.catch(() => {}).then(() => chrome.storage.local.set({ profile: read() }));
+    return pending;
   }
 
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
+  form.addEventListener('submit', (e) => e.preventDefault());
+  const onEdit = async () => {
+    refreshHint();
+    if (loadFailed) return;
+    setStatus(savedEl, '保存中…');
     try {
       await save();
-      setStatus('保存しました。');
+      setStatus(savedEl, '保存しました。');
     } catch (err) {
-      setStatus('保存できませんでした: ' + (err && err.message || err), true);
+      setStatus(savedEl, '保存できませんでした: ' + (err && err.message || err), true);
     }
-  });
+  };
+  form.addEventListener('input', onEdit);
+  form.addEventListener('change', onEdit);
 
-  document.getElementById('fill').addEventListener('click', async () => {
+  fillBtn.addEventListener('click', async () => {
+    if (loadFailed) {
+      setStatus(statusEl, '保存済みのプロフィールを読み込めません。拡張機能を読み込み直してから試してください。', true);
+      return;
+    }
+    if (isEmptyProfile()) {
+      setStatus(statusEl, 'まだプロフィールがありません。氏名から登録してください。', true);
+      form.elements.lastName.focus();
+      return;
+    }
     try {
       await save();
     } catch (err) {
-      setStatus('保存できなかったので入力を止めました: ' + (err && err.message || err), true);
+      setStatus(statusEl, '保存できなかったので自動入力を止めました: ' + (err && err.message || err), true);
       return;
     }
     try {
@@ -94,18 +130,25 @@
       });
       window.close();
     } catch (err) {
-      setStatus('このページには入力できません（ブラウザの設定画面などは対象外です）。', true);
+      setStatus(statusEl, 'このページには入力できません（ブラウザの設定画面などは対象外です）。', true);
     }
   });
 
   // The suggested shortcut is dropped when another extension already uses it.
-  const line = document.getElementById('shortcut-line');
-  line.hidden = true;
   chrome.commands.getAll().then((cmds) => {
     const c = cmds.find((x) => x.name === 'fill-form');
-    if (c && c.shortcut) { document.getElementById('shortcut').textContent = c.shortcut; line.hidden = false; }
+    shortcut = c && c.shortcut ? c.shortcut : '';
+    refreshHint();
   }).catch(() => {});
 
   build();
-  load().catch((err) => setStatus('読み込めませんでした: ' + (err && err.message || err), true));
+  load()
+    .catch((err) => {
+      loadFailed = true;
+      setStatus(statusEl, '保存済みのプロフィールを読み込めません: ' + (err && err.message || err), true);
+    })
+    .finally(() => {
+      refreshHint();
+      document.body.dataset.ready = '1';
+    });
 })();

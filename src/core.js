@@ -56,12 +56,14 @@
     telHome: '自宅電話', telHome1: '自宅電話（1つ目）', telHome2: '自宅電話（2つ目）', telHome3: '自宅電話（3つ目）',
     postal: '郵便番号', postal1: '郵便番号（前3桁）', postal2: '郵便番号（後4桁）',
     pref: '都道府県', city: '市区町村', street: '町名・番地', building: '建物名・部屋番号',
-    cityStreet: '市区町村以下（まとめて）', address: '住所（まとめて）', addressKana: '住所（カナ）',
+    cityStreet: '市区町村と番地', cityRest: '市区町村以下（まとめて）', streetBuilding: '番地と建物名',
+    address: '住所（まとめて）', addressKana: '住所（カナ）',
     university: '大学名', faculty: '学部', department: '学科・専攻', facultyDepartment: '学部・学科（まとめて）',
     bunri: '文理', grad: '卒業予定', gradYear: '卒業予定（年）', gradMonth: '卒業予定（月）',
     homePostal: '帰省先 郵便番号', homePostal1: '帰省先 郵便番号（前3桁）', homePostal2: '帰省先 郵便番号（後4桁）',
     homePref: '帰省先 都道府県', homeCity: '帰省先 市区町村', homeStreet: '帰省先 町名・番地',
-    homeBuilding: '帰省先 建物名', homeCityStreet: '帰省先 市区町村以下（まとめて）', homeAddress: '帰省先 住所（まとめて）',
+    homeBuilding: '帰省先 建物名', homeCityStreet: '帰省先 市区町村と番地', homeCityRest: '帰省先 市区町村以下（まとめて）',
+    homeStreetBuilding: '帰省先 番地と建物名', homeAddress: '帰省先 住所（まとめて）',
     homeTel: '帰省先 電話', homeTel1: '帰省先 電話（1つ目）', homeTel2: '帰省先 電話（2つ目）', homeTel3: '帰省先 電話（3つ目）',
   };
 
@@ -96,6 +98,8 @@
   //   attr    name, id and autocomplete attributes
   //   options option texts of a select or labels of a radio group
   // Returns { base, part } or null. part is an explicit slot when the clues name one.
+  // The visible words (row + own) decide first; name/id attributes only when the words say nothing,
+  // so <label>番地</label><input name="address1"> is a street, not a city.
   function classify(clues) {
     const own = normalize([clues.own, clues.before, clues.after].join(' '));
     const row = normalize(clues.row);
@@ -104,52 +108,81 @@
     const auto = normalize(clues.autocomplete);
     const all = [row, own, attr].join(' ');
 
-    if (has(/fax|ファックス|ファクス|パスワード|password|captcha|検索|search|クーポン|coupon/, all)) return null;
+    // Only the nearest heading counts for "someone else": a form title such as
+    // "エントリー希望の方" further up must not switch off the whole form.
+    const near = normalize(clues.near != null ? clues.near : clues.row);
+    if (SKIP.test(all) || OTHER_PERSON.test([near, own, attr].join(' '))) return null;
 
     const fromAuto = classifyAutocomplete(auto);
     if (fromAuto) return fromAuto;
 
-    const home = has(/帰省|休暇中|実家/, all);
-    const r = (base, part) => ({ base: base, part: part || null });
+    const ctx = { all, clues, home: /帰省|休暇中|実家/.test(all) };
+    return baseFrom(row + ' ' + own, ctx) || baseFrom(attr, ctx) || baseFromOptions(opts, ctx);
+  }
 
-    if (has(/メール|mail/, all)) {
-      if (has(/確認|再入力|もう一度|confirm|again|retype|verify/, all)) return r('emailConfirm');
+  // Not the user's own data, or not personal data at all.
+  // "user" alone is not here: frameworks name fields user[email], user[last_name].
+  const SKIP = /fax|ファックス|ファクス|パスワード|password|captcha|検索|search|クーポン|coupon|ニックネーム|nickname|username|user ?id|login|ログイン/;
+  // Other people (guardian, emergency contact...), other schools and wishes look like the user's
+  // fields word for word; filling them with the user's data is wrong, so they are left alone.
+  const OTHER_PERSON = /保護者|父|母|家族|親族|配偶者|緊急|保証人|推薦者|紹介者|指導教員|勤務先|会社|前職|高校|高等学校|中学|小学|大学院|出身(地|県|都道府県|高校)|希望|本籍|parent|guardian|emergency|father|mother|company|employer|highschool|high school|graduate school/;
+
+  function baseFrom(t, ctx) {
+    if (!t.trim()) return null;
+    const all = ctx.all;
+    const home = ctx.home;
+    const r = (base, part) => ({ base: base, part: part || null });
+    const H = (name) => (home ? 'home' + name[0].toUpperCase() + name.slice(1) : name);
+
+    if (has(/メール|mail/, t)) {
+      if (has(/確認|再入力|もう一度|confirm|again|retype|verify|(^| )conf( |$)/, all)) return r('emailConfirm');
       if (has(/サブ|予備|第2|携帯|スマ|sub|mobile|keitai|mail ?2/, all)) return r('email2');
       return r('email');
     }
-    if (has(/郵便|〒|zip|postal|post ?code|postcode|yubin/, all)) return r(home ? 'homePostal' : 'postal');
-    if (has(/(住所|address|addr|jusho).*(カナ|かな|ガナ|がな|kana|furigana)|(カナ|かな|ガナ|がな|kana|furigana).*(住所|address|addr|jusho)/, all)) return r('addressKana');
-    if (has(/都道府県|pref|todofuken|address level1/, all) || isPrefOptions(opts)) return r(home ? 'homePref' : 'pref');
-    if (has(/(市区町村|市区郡|市町村|市).{0,2}(以下|以降|から)/, all)) return r(home ? 'homeCityStreet' : 'cityStreet');
-    if (has(/市区町村|市区郡|市町村|city|address level2/, all)) return r(home ? 'homeCity' : 'city');
-    if (has(/建物|マンション|アパート|部屋|building|bldg|address ?3|address line2/, all)) return r(home ? 'homeBuilding' : 'building');
-    if (has(/番地|町名|町域|丁目|street|banchi|address ?2|address line1/, all)) return r(home ? 'homeStreet' : 'street');
-    if (has(/住所|所在地|address|addr|jusho/, all)) return r(home ? 'homeAddress' : 'address');
-    if (has(/電話|tel|phone|携帯|mobile|keitai|denwa/, all)) {
+    if (has(/郵便|〒|zip|postal|post ?code|postcode|yubin/, t)) return r(home ? 'homePostal' : 'postal');
+    if (has(/(住所|address|addr|jusho).*(カナ|かな|ガナ|がな|kana|furigana)|(カナ|かな|ガナ|がな|kana|furigana).*(住所|address|addr|jusho)/, t)) return r('addressKana');
+    // Combined headings first, so "市区町村・番地" keeps both parts.
+    const CITY = '市区町村|市区郡|市町村', STREET = '番地|町名|町域|丁目', BLDG = '建物|マンション|アパート|部屋';
+    if (has(new RegExp('(' + CITY + '|市).{0,2}(以下|以降|から)'), t)) return r(H('cityRest'));
+    if (has(new RegExp('(' + CITY + ').*(' + STREET + ')'), t)) return r(H(has(new RegExp(BLDG), t) ? 'cityRest' : 'cityStreet'));
+    if (has(new RegExp('(' + STREET + ').*(' + BLDG + ')'), t)) return r(H('streetBuilding'));
+    if (has(/都道府県|(^| )pref(ecture)?( |$)|todofuken|address level1/, t)) return r(H('pref'));
+    if (has(new RegExp(CITY + '|(^| )city( |$)|address level2|address ?1( |$)'), t)) return r(H('city'));
+    if (has(new RegExp(BLDG + '|building|bldg|address ?3( |$)|address line2'), t)) return r(H('building'));
+    if (has(new RegExp(STREET + '|street|banchi|address ?2( |$)|address line1'), t)) return r(H('street'));
+    if (has(/住所|所在地|address|addr|jusho/, t)) return r(H('address'));
+    if (has(/電話|(^| )tel|phone|携帯|mobile|keitai|denwa/, t)) {
       if (home) return r('homeTel');
       if (has(/自宅|固定|home|house|jitaku/, all)) return r('telHome');
       return r('telMobile');
     }
-    if (has(/生年月日|誕生|birth|bday|dob|seinengappi/, all)) return r('birth', datePart(clues, ['birthYear', 'birthMonth', 'birthDay']));
-    if (has(/性別|gender|sex|seibetsu/, all) || has(/男.*女|male.*female/, opts)) return r('gender');
-    if (has(/卒業|graduat|grad|sotsugyo/, all)) return r('grad', datePart(clues, ['gradYear', 'gradMonth', null]));
-    if (has(/文理|文系|理系|bunri/, all) || has(/文系.*理系|理系.*文系/, opts)) return r('bunri');
-    if (has(/学部|faculty|gakubu/, all) && has(/学科|専攻|department|gakka/, all)) return r('facultyDepartment');
-    if (has(/学科|専攻|department|major|gakka|senko/, all)) return r('department');
-    if (has(/学部|faculty|gakubu/, all)) return r('faculty');
-    if (has(/大学|学校|school|univ|college|gakko|daigaku/, all)) return r('university');
-    if (has(/user|login|会社|company|ニックネーム|nickname|ログイン/, all)) return null;
-    if (has(/ローマ字|romaji|(^| )roma|英字|alphabet|アルファベット|eiji/, all) ||
-        (has(/英語表記|english/, all) && has(/名|name/, all))) {
-      return r('nameRoma', namePart(clues, 'Roma'));
+    if (has(/生年月日|誕生|birth|bday|dob|seinengappi/, t)) return r('birth', datePart(ctx.clues, ['birthYear', 'birthMonth', 'birthDay']));
+    if (has(/性別|gender|(^| )sex|seibetsu/, t)) return r('gender');
+    if (has(/卒業|graduat|(^| )grad|sotsugyo/, t)) return r('grad', datePart(ctx.clues, ['gradYear', 'gradMonth', null]));
+    if (has(/文理|文系|理系|bunri/, t)) return r('bunri');
+    if (has(/学部|faculty|gakubu/, t) && has(/学科|専攻|department|gakka/, t)) return r('facultyDepartment');
+    if (has(/学科|専攻|department|major|gakka|senko/, t)) return r('department');
+    if (has(/学部|faculty|gakubu/, t)) return r('faculty');
+    if (has(/大学|学校|school|univ|college|gakko|daigaku/, t)) return r('university');
+    if (has(/ローマ字|romaji|(^| )roma|英字|alphabet|アルファベット|eiji/, t) ||
+        (has(/英語表記|english/, t) && has(/名|name/, t))) {
+      return r('nameRoma', namePart(ctx.clues, 'Roma'));
     }
-    if (has(/フリガナ|ふりがな|カナ|かな|ｶﾅ|kana|furigana|yomi|読み|よみ/, all) || token('セイ|メイ|せい|めい', own)) {
-      return r('nameKana', namePart(clues, 'Kana'));
+    if (has(/フリガナ|ふりがな|カナ|かな|kana|furigana|yomi|読み|よみ/, t) || token('セイ|メイ|せい|めい', t)) {
+      return r('nameKana', namePart(ctx.clues, 'Kana'));
     }
-    if (has(/氏名|名前|姓名|お名前|shimei|namae|last ?name|first ?name|family ?name|given ?name|lname|fname/, all) ||
-        token('姓|名|name|sei|mei', all)) {
-      return r('name', namePart(clues, ''));
+    if (has(/氏名|名前|姓名|お名前|shimei|namae|last ?name|first ?name|family ?name|given ?name|(^| )lname|(^| )fname/, t) ||
+        token('姓|名|name|sei|mei', t)) {
+      return r('name', namePart(ctx.clues, ''));
     }
+    return null;
+  }
+
+  // A select or radio group with no usable label: guess from what it offers.
+  function baseFromOptions(opts, ctx) {
+    if (isPrefOptions(opts)) return { base: ctx.home ? 'homePref' : 'pref', part: null };
+    if (has(/男.*女|male.*female/, opts)) return { base: 'gender', part: null };
+    if (has(/文系.*理系|理系.*文系/, opts)) return { base: 'bunri', part: null };
     return null;
   }
 
@@ -191,11 +224,12 @@
     }
     const after = normalize(clues.after);
     const own = normalize([clues.own, clues.attr].join(' '));
+    const marks = (s) => [/^年|(^| )(year|yyyy|yy|y)( |$)/.test(s), /^月|(^| )(month|mm|m)( |$)/.test(s), !!slots[2] && /^日|(^| )(day|dd|d)( |$)/.test(s)];
     const pick = (s) => {
-      if (/^年|(^| )(year|yyyy|yy|y)( |$)/.test(s)) return slots[0];
-      if (/^月|(^| )(month|mm|m)( |$)/.test(s)) return slots[1];
-      if (slots[2] && /^日|(^| )(day|dd|d)( |$)/.test(s)) return slots[2];
-      return null;
+      const m = marks(s);
+      // "YYYY/MM/DD" names every part: it is one box for the whole date.
+      if (m.filter(Boolean).length !== 1) return null;
+      return slots[m.indexOf(true)];
     };
     return pick(after) || pick(own) || null;
   }
@@ -219,12 +253,8 @@
   // and group are one split field; each gets the part slot for its position.
   function assignSlots(fields) {
     const out = new Array(fields.length).fill(null);
-    let i = 0;
-    while (i < fields.length) {
+    for (const [i, j] of runs(fields)) {
       const f = fields[i];
-      if (!f || !f.base) { i++; continue; }
-      let j = i + 1;
-      while (j < fields.length && fields[j] && fields[j].base === f.base && fields[j].group === f.group) j++;
       const run = fields.slice(i, j);
       const parts = PARTS[f.base];
       if (run.length === 1) {
@@ -240,9 +270,47 @@
         // Same base twice in a row without parts (e.g. two "住所" boxes): fill the first only.
         out[i] = f.base;
       }
+    }
+    return out;
+  }
+
+  // [start, end) of each run of consecutive fields with the same base and group.
+  function runs(fields) {
+    const out = [];
+    let i = 0;
+    while (i < fields.length) {
+      const f = fields[i];
+      if (!f || !f.base) { i++; continue; }
+      let j = i + 1;
+      while (j < fields.length && fields[j] && fields[j].base === f.base && fields[j].group === f.group) j++;
+      out.push([i, j]);
       i = j;
     }
     return out;
+  }
+
+  // Run number of each field (null when unclassified); a half-filled pair is one run.
+  function runIds(fields) {
+    const out = new Array(fields.length).fill(null);
+    runs(fields).forEach(([i, j], n) => { for (let k = i; k < j; k++) out[k] = n; });
+    return out;
+  }
+
+  // Keys that identify a field across visits, for the per-site choices.
+  // Fields without a usable name/id are keyed by page path and label, then position among those.
+  const MAX_KEY_LENGTH = 200;
+  function fieldKeys(list) {
+    const seen = new Map();
+    return list.map((f) => {
+      let ident;
+      if (f.name) ident = 'n:' + f.name;
+      else if (f.id && !/\d{3,}|^:r/.test(f.id)) ident = 'i:' + f.id;
+      else ident = 'p:' + String(f.path || '').slice(0, 80) + '|' + normalize(f.label).slice(0, 40);
+      const k = (String(f.tag || '') + ':' + ident).slice(0, MAX_KEY_LENGTH - 8);
+      const n = seen.get(k) || 0;
+      seen.set(k, n + 1);
+      return k + ':' + n;
+    });
   }
 
   function toHiragana(s) {
@@ -264,13 +332,16 @@
   }
 
   // hints: { type, placeholder, maxLength, text } where text is the field's label/row words.
+  // Explicit words (カタカナ / ひらがな / 半角) win over the heading word: "ふりがな（カタカナ）" is katakana.
   function kanaStyle(hints) {
     const ph = String(hints.placeholder || '');
     const t = normalize(hints.text);
-    if (/[ｦ-ﾝ]/.test(ph) || /半角/.test(t)) return 'half';
+    if (/[ｦ-ﾝ]/.test(ph) || (/半角/.test(t) && /カナ|カタカナ/.test(t))) return 'half';
     if (/[ぁ-ゖ]/.test(ph)) return 'hira';
     if (/[ァ-ヶ]/.test(ph)) return 'kata';
-    if (/ひらがな|ふりがな|(^| )かな( |$)|よみがな/.test(t)) return 'hira';
+    if (/カタカナ|全角カナ|(^| )カナ( |$)/.test(t)) return 'kata';
+    if (/ひらがな/.test(t)) return 'hira';
+    if (/ふりがな|よみがな|(^| )かな( |$)/.test(t)) return 'hira';
     return 'kata';
   }
   function kana(s, hints) {
@@ -318,9 +389,12 @@
     const mm = pad2(p.m), dd = pad2(p.d);
     if (hints.type === 'date') return withDay ? p.y + '-' + mm + '-' + dd : null;
     if (hints.type === 'month') return p.y + '-' + mm;
+    // The placeholder often carries a prefix ("例）20000101", "西暦8桁（例：…）"), so look inside it.
     const ph = String(hints.placeholder || '').normalize('NFKC').toLowerCase();
-    if (/年/.test(ph)) return withDay ? p.y + '年' + p.m + '月' + p.d + '日' : p.y + '年' + p.m + '月';
-    if (/^\d{8}$|^yyyymmdd$|^\d{6}$|^yyyymm$/.test(ph.trim()) || hints.type === 'number') return p.y + mm + (withDay ? dd : '');
+    const text = String(hints.text || '').normalize('NFKC');
+    if (/\d年|y+年/.test(ph)) return withDay ? p.y + '年' + p.m + '月' + p.d + '日' : p.y + '年' + p.m + '月';
+    const packed = withDay ? /(^|\D)\d{8}(\D|$)|yyyymmdd|8桁/ : /(^|\D)\d{6}(\D|$)|yyyymm|6桁/;
+    if (packed.test(ph) || packed.test(text) || hints.type === 'number') return p.y + mm + (withDay ? dd : '');
     if (/\d{4}-\d|yyyy-/.test(ph)) return p.y + '-' + mm + (withDay ? '-' + dd : '');
     return p.y + '/' + mm + (withDay ? '/' + dd : '');
   }
@@ -366,8 +440,12 @@
         out = wantsHyphen(h) ? parts.join('-') : parts.join('');
         break;
       }
-      case 'cityStreet': out = join([v('city') + v('street'), v('building')], ' '); break;
-      case 'homeCityStreet': out = join([v('homeCity') + v('homeStreet'), v('homeBuilding')], ' '); break;
+      case 'cityStreet': out = v('city') + v('street'); break;
+      case 'homeCityStreet': out = v('homeCity') + v('homeStreet'); break;
+      case 'cityRest': out = join([v('city') + v('street'), v('building')], ' '); break;
+      case 'homeCityRest': out = join([v('homeCity') + v('homeStreet'), v('homeBuilding')], ' '); break;
+      case 'streetBuilding': out = join([v('street'), v('building')], ' '); break;
+      case 'homeStreetBuilding': out = join([v('homeStreet'), v('homeBuilding')], ' '); break;
       case 'address': out = join([v('pref') + v('city') + v('street'), v('building')], ' '); break;
       case 'homeAddress': out = join([v('homePref') + v('homeCity') + v('homeStreet'), v('homeBuilding')], ' '); break;
       case 'addressKana': out = kana(v('addressKana'), h); break;
@@ -425,12 +503,12 @@
     for (const host of Object.keys(raw)) {
       if (hosts >= MAX_SITES) break;
       const m = raw[host];
-      if (typeof host !== 'string' || host.length > 253 || !m || typeof m !== 'object' || Array.isArray(m)) continue;
+      if (!validHost(host) || !m || typeof m !== 'object' || Array.isArray(m)) continue;
       const clean = {};
       let n = 0;
       for (const key of Object.keys(m)) {
         if (n >= MAX_FIELDS_PER_SITE) break;
-        if (key.length > 300) continue;
+        if (key.length > MAX_KEY_LENGTH) continue;
         if (m[key] === 'skip' || Object.prototype.hasOwnProperty.call(SLOTS, m[key])) { clean[key] = m[key]; n++; }
       }
       out[host] = clean;
@@ -439,9 +517,16 @@
     return out;
   }
 
+  // A hostname as location.hostname gives it. Object property names such as "constructor"
+  // are refused so a stored host can never reach Object.prototype.
+  function validHost(host) {
+    return typeof host === 'string' && host.length <= 253 && /^[a-z0-9.-]+$|^\[[0-9a-f:.]+\]$/i.test(host) &&
+      !Object.prototype.hasOwnProperty.call(Object.prototype, host);
+  }
+
   const api = {
-    PREFS, PROFILE_FIELDS, PROFILE_KEYS, SLOTS, MAX_SITES, MAX_FIELDS_PER_SITE,
-    normalize, classify, assignSlots, valueFor, matchOption,
+    PREFS, PROFILE_FIELDS, PROFILE_KEYS, SLOTS, MAX_SITES, MAX_FIELDS_PER_SITE, MAX_KEY_LENGTH,
+    normalize, classify, assignSlots, runIds, fieldKeys, validHost, valueFor, matchOption,
     toHiragana, toKatakana, toHalfKana, kanaStyle, wantsHyphen, splitTel,
     sanitizeProfile, sanitizeSites,
   };

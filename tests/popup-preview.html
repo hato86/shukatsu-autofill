@@ -3,8 +3,11 @@
 <title>popup preview</title>
 <script>
   // Dev only: shows popup/popup.html over HTTP with the fake chrome API from the test harness.
+  // ?empty starts with no profile, ?fail-get makes reading the storage fail.
   fetch('/popup/popup.html').then((r) => r.text()).then((html) => {
-    const shim = '<base href="/popup/"><script src="/tests/forms/harness.js"><\/script>';
+    const q = new URLSearchParams(location.search);
+    const data = (q.has('empty') ? ' data-empty="1"' : '') + (q.has('fail-get') ? ' data-fail-get="1"' : '');
+    const shim = '<base href="/popup/"><script src="/tests/forms/harness.js"' + data + '><\/script>';
     document.open();
     document.write(html.replace('<head>', '<head>' + shim));
     document.close();

@@ -12,11 +12,15 @@
     university: '架空大学', faculty: '工学部', department: '情報工学科', bunri: '理系', grad: '2027-03',
     homePostal: '530-0001', homePref: '大阪府', homeCity: '大阪市北区', homeStreet: '梅田1-1-1', homeTel: '06-1111-2222',
   };
-  const store = { profile: PROFILE, sites: JSON.parse(document.currentScript.dataset.sites || '{}') };
+  const opts = document.currentScript.dataset;
+  const store = { profile: opts.empty ? {} : PROFILE, sites: JSON.parse(opts.sites || '{}') };
   globalThis.chrome = {
+    // Tells fill.js it runs on a test page (no isolated world): the panel stays inspectable.
+    __fake: true,
     storage: {
       local: {
         get: async (keys) => {
+          if (opts.failGet) throw new Error('test: storage unavailable');
           const out = {};
           for (const k of [].concat(keys)) if (k in store) out[k] = JSON.parse(JSON.stringify(store[k]));
           return out;
@@ -53,5 +57,6 @@
     const self = globalThis.__shukatsuAutofill;
     if (self) await self.lastRun;
     globalThis.__check();
+    globalThis.__done = true;
   });
 })();
