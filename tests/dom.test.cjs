@@ -105,7 +105,7 @@ async function harnessPage(browser, name, viewport) {
       await page.close();
     });
 
-    await test('a real click and keyboard still pick an item and remember it', async () => {
+    await test('a real click, keyboard and the apply button still pick an item and remember it', async () => {
       const page = await harnessPage(browser, 'div.html');
       await page.click('#f7');
       const target = await page.evaluate(() => {
@@ -116,8 +116,23 @@ async function harnessPage(browser, name, viewport) {
       await sel.focus();
       for (let i = 0; i < target; i++) await page.keyboard.press('ArrowDown');
       await new Promise((ok) => setTimeout(ok, 100));
+      eq(await page.evaluate(() => document.getElementById('f7').value), '', 'nothing before apply');
+      await page.click('pierce/button.apply');
+      await new Promise((ok) => setTimeout(ok, 100));
       const r = await page.evaluate(() => ({ value: document.getElementById('f7').value, sites: __store.sites['127.0.0.1'] }));
       eq(r, { value: 'taro@example.com', sites: { 'input:i:f7:0': 'email' } });
+      await page.close();
+    });
+
+    await test('a synthetic focusin from the page does not change the chosen field (R6)', async () => {
+      const page = await harnessPage(browser, 'div.html');
+      await page.click('#f7');
+      const r = await page.evaluate(async () => {
+        document.getElementById('f10').dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+        await new Promise((ok) => setTimeout(ok, 50));
+        return document.querySelector('[data-shukatsu-autofill]').shadowRoot.querySelector('.selinfo').textContent;
+      });
+      if (!/連絡用アドレス/.test(r)) throw new Error('selection moved: ' + r);
       await page.close();
     });
 
@@ -137,7 +152,7 @@ async function harnessPage(browser, name, viewport) {
       for (let i = 0; i < target; i++) await page.keyboard.press('ArrowDown');
       await new Promise((ok) => setTimeout(ok, 100));
       const seen = await page.evaluate(() => window.__seen.filter(Boolean));
-      if (seen.some((v) => v !== 'taro@example.com')) throw new Error('values passed through the field: ' + JSON.stringify(seen));
+      if (seen.length) throw new Error('values passed through the field before apply: ' + JSON.stringify(seen));
       await page.close();
     });
 
@@ -239,8 +254,27 @@ async function harnessPage(browser, name, viewport) {
     await page.waitForFunction(() => document.getElementById('n1').value !== '', { timeout: 5000 }).catch(() => {});
     await new Promise((ok) => setTimeout(ok, 300));
 
+    // Reads what the extension itself collected, from its isolated world.
+    const collectedKeys = () => sw.evaluate(async (url) => {
+      const [tab] = (await chrome.tabs.query({})).filter((t) => t.url === url);
+      const [res] = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        func: async () => (await globalThis.__shukatsuAutofill.lastRun).map((x) => x.key),
+      });
+      return res.result;
+    }, BASE + 'attack.html');
+
     await test('extension: fills only fields the user can see, in the form in use (#2)', async () => {
       eq(await page.evaluate(readExpect), []);
+    });
+    await test('extension: hidden fields are dropped as unseen, not merely unrecognised (R5)', async () => {
+      const keys = await collectedKeys();
+      const traps = keys.filter((k) => /:i:t\d+:/.test(k));
+      eq(traps, [], 'trap fields collected');
+      for (const id of ['n1', 'm1', 'u1', 'nick']) if (!keys.includes('input:i:' + id + ':0')) throw new Error('visible field missing: ' + id + ' in ' + JSON.stringify(keys));
+    });
+    await test('extension: the page cannot hide the green outline (R4)', async () => {
+      eq(await page.evaluate(() => getComputedStyle(document.getElementById('n1')).outlineStyle), 'solid');
     });
     await test('extension: probing fields below the fold leaves the scroll position as it was', async () => {
       eq(await page.evaluate(() => [scrollX, scrollY]), [0, 0]);
@@ -263,6 +297,34 @@ async function harnessPage(browser, name, viewport) {
       eq(r, { host: true, root: true, nick: '' });
       const sites = await sw.evaluate(() => chrome.storage.local.get('sites'));
       eq(sites.sites, {}, 'nothing saved');
+    });
+    await test('extension: setting chrome.__fake in the page does not open the panel (#1)', async () => {
+      const p2 = await browser.newPage();
+      await p2.evaluateOnNewDocument(() => { window.chrome = Object.assign(window.chrome || {}, { __fake: true }); });
+      await p2.goto(BASE + 'attack.html', { waitUntil: 'load' });
+      await sw.evaluate(async (url) => {
+        const tabs = (await chrome.tabs.query({})).filter((t) => t.url === url);
+        const tab = tabs[tabs.length - 1];
+        await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['src/core.js', 'src/fill.js'] });
+      }, BASE + 'attack.html');
+      await p2.waitForFunction(() => !!document.querySelector('[data-shukatsu-autofill]'), { timeout: 5000 });
+      eq(await p2.evaluate(() => document.querySelector('[data-shukatsu-autofill]').shadowRoot === null), true, 'still closed');
+      await p2.close();
+    });
+    // The panel's host sits in the page DOM. If page CSS could blow it up, it would cover
+    // trap fields while hit tests count "our panel" as harmless, so it must stay 0x0.
+    await test('extension: page CSS cannot turn our panel host into a cover or hide it (R3)', async () => {
+      const r = await page.evaluate(() => {
+        const s = document.createElement('style');
+        s.textContent = '[data-shukatsu-autofill]{position:absolute!important;left:0!important;top:0!important;width:420px!important;height:140px!important;background:#fff!important;display:block!important}';
+        document.head.append(s);
+        const box = document.querySelector('[data-shukatsu-autofill]').getBoundingClientRect();
+        s.textContent = '[data-shukatsu-autofill]{display:none!important}';
+        const hidden = getComputedStyle(document.querySelector('[data-shukatsu-autofill]')).display;
+        s.remove();
+        return { w: box.width, h: box.height, display: hidden };
+      });
+      eq(r, { w: 0, h: 0, display: 'block' });
     });
     await page.close();
   } finally {

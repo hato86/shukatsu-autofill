@@ -58,7 +58,8 @@
   const hasControl = (node) => node.nodeType === Node.ELEMENT_NODE && (node.matches(CONTROL) || !!node.querySelector(CONTROL));
 
   // A field counts only if the user can see it, so a page cannot collect data through
-  // fields that are transparent, off the page, clipped, tiny or covered by something else.
+  // fields that are transparent, off the page, clipped, tiny, filtered or covered.
+  // Hiding tricks cannot all be listed; anything this cannot confirm counts as hidden.
   function shown(el, hitTargets) {
     if (el.closest('[inert], [aria-hidden="true"]')) return false;
     const r = el.getBoundingClientRect();
@@ -66,9 +67,15 @@
     const de = document.documentElement;
     const docW = Math.max(de.scrollWidth, innerWidth), docH = Math.max(de.scrollHeight, innerHeight);
     if (r.right + scrollX <= 0 || r.bottom + scrollY <= 0 || r.left + scrollX >= docW || r.top + scrollY >= docH) return false;
+    let opacity = 1;
     for (let n = el; n && n.nodeType === Node.ELEMENT_NODE; n = n.parentElement) {
       const cs = getComputedStyle(n);
-      if (cs.display === 'none' || cs.visibility !== 'visible' || Number(cs.opacity) < 0.1) return false;
+      if (cs.display === 'none' || cs.visibility !== 'visible') return false;
+      // Nested opacities multiply: .2 three times is .008.
+      opacity *= Number(cs.opacity);
+      if (opacity < 0.1) return false;
+      if (cs.filter && cs.filter !== 'none') return false;
+      if ((cs.maskImage && cs.maskImage !== 'none') || (cs.webkitMaskImage && cs.webkitMaskImage !== 'none')) return false;
       if (cs.clipPath && cs.clipPath !== 'none') return false;
       if (cs.clip && cs.clip !== 'auto') return false;
       if (n !== el && n !== document.body && n !== de && /hidden|clip/.test(cs.overflowX + ' ' + cs.overflowY)) {
@@ -77,11 +84,25 @@
             Math.min(r.bottom, p.bottom) - Math.max(r.top, p.top) < MIN_SIZE) return false;
       }
     }
+    // A text box whose text cannot be seen (transparent or tiny letters) is hidden too.
+    if (el.matches('input:not([type="radio"]), select, textarea')) {
+      const cs = getComputedStyle(el);
+      if (alpha(cs.color) < 0.1 || parseFloat(cs.fontSize) < 6) return false;
+    }
     return !covered(el, hitTargets);
   }
 
-  // Covered by another element. elementFromPoint only sees the viewport, so a field below
-  // the fold is scrolled to and back within the same task (nothing is painted in between).
+  function alpha(color) {
+    const m = String(color).match(/rgba?\(([^)]+)\)/);
+    if (!m) return 1;
+    const parts = m[1].split(/[\s,/]+/).filter(Boolean);
+    return parts.length >= 4 ? Number(parts[3]) : 1;
+  }
+
+  // Covered by another element (our own panel counts as a cover too: the user cannot see
+  // what is under it). elementFromPoint only sees the viewport, so a field below the fold
+  // is scrolled to and back within the same task (nothing is painted in between). A field
+  // that cannot be brought on screen at all (fixed below the viewport) counts as hidden.
   function covered(el, hitTargets) {
     const probe = () => {
       const r = el.getBoundingClientRect();
@@ -91,28 +112,55 @@
         if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) continue;
         onScreen++;
         const top = document.elementFromPoint(x, y);
-        if (!top || hitTargets.some((t) => t === top || t.contains(top)) || (state.panel && top === state.panel.host)) hit++;
+        if (top && hitTargets.some((t) => t === top || t.contains(top)) && !ghostAt(x, y, el)) hit++;
       }
       return { onScreen, hit };
     };
     let res = probe();
     if (res.onScreen === 0) {
+      // Remember every scroll position scrollIntoView may change, then put them back.
+      const saved = [];
+      for (let n = el.parentElement; n; n = n.parentElement) if (n.scrollTop || n.scrollLeft || n.scrollHeight > n.clientHeight) saved.push([n, n.scrollLeft, n.scrollTop]);
       const sx = scrollX, sy = scrollY;
-      const r = el.getBoundingClientRect();
-      window.scrollTo({ left: r.left + sx - innerWidth / 2, top: r.top + sy - innerHeight / 2, behavior: 'instant' });
+      el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
       res = probe();
+      for (const [n, l, t] of saved) { n.scrollLeft = l; n.scrollTop = t; }
       window.scrollTo({ left: sx, top: sy, behavior: 'instant' });
     }
-    // Still off screen (inside a scrolled box): give it the benefit of the doubt.
-    return res.onScreen > 0 && res.hit === 0;
+    return res.onScreen === 0 || res.hit === 0;
+  }
+
+  // elementFromPoint looks straight through pointer-events:none, so an opaque box with it
+  // can cover a field unseen by the hit test. These boxes are listed once per collect().
+  let ghosts = [];
+  function findGhosts() {
+    const out = [];
+    for (const n of document.body ? document.body.querySelectorAll('*') : []) {
+      if (n.matches(CONTROL)) continue;
+      const cs = getComputedStyle(n);
+      if (cs.pointerEvents !== 'none' || cs.visibility !== 'visible' || Number(cs.opacity) < 0.5) continue;
+      if (alpha(cs.backgroundColor) < 0.5 && cs.backgroundImage === 'none') continue;
+      const r = n.getBoundingClientRect();
+      if (r.width < MIN_SIZE || r.height < MIN_SIZE) continue;
+      out.push(n);
+    }
+    return out;
+  }
+  function ghostAt(x, y, field) {
+    return ghosts.some((g) => {
+      if (g.contains(field)) return false; // a background behind the field, not a cover
+      const r = g.getBoundingClientRect();
+      return x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+    });
   }
 
   function usable(el) {
     if (el.disabled || el.readOnly || el.type === 'hidden') return false;
     const labels = [...(el.labels || [])];
-    // Styled radios hide the real input; then the label is what the user sees.
+    // Styled radios hide the real input; then the label is what the user sees. For other
+    // fields the box itself must be on top: a label stretched over it is a cover.
     if (el.type === 'radio') return shown(el, [el, ...labels]) || labels.some((l) => shown(l, [l, el]));
-    return shown(el, [el, ...labels]);
+    return shown(el, [el]);
   }
 
   // Inline text next to the field, stopping at the previous / next control.
@@ -261,6 +309,7 @@
 
   function collect() {
     grids = new WeakMap();
+    ghosts = findGhosts();
     let fields = [];
     const radioGroups = new Map();
     for (const el of document.querySelectorAll(CONTROL)) {
@@ -402,17 +451,24 @@
   }
 
   const OUTLINE = { filled: '2px solid #1a7f37', unknown: '2px dashed #9a6700', nodata: '2px dashed #9a6700', nomatch: '2px dashed #9a6700', toolong: '2px dashed #9a6700' };
+  // !important so a page cannot hide which fields were filled (outline:none!important).
+  const OUTLINE_PROPS = ['outline', 'outline-offset'];
   function mark(f) {
     for (const e of f.els) {
       const target = f.kind === 'radio' && e.labels && e.labels[0] ? e.labels[0] : e;
-      if (!state.savedOutline.has(target)) state.savedOutline.set(target, [target.style.outline, target.style.outlineOffset]);
-      const [o, off] = state.savedOutline.get(target);
-      target.style.outline = OUTLINE[f.status] || o;
-      target.style.outlineOffset = OUTLINE[f.status] ? '1px' : off;
+      if (!state.savedOutline.has(target)) {
+        state.savedOutline.set(target, OUTLINE_PROPS.map((p) => [p, target.style.getPropertyValue(p), target.style.getPropertyPriority(p)]));
+      }
+      if (OUTLINE[f.status]) {
+        target.style.setProperty('outline', OUTLINE[f.status], 'important');
+        target.style.setProperty('outline-offset', '1px', 'important');
+      } else {
+        for (const [p, v, prio] of state.savedOutline.get(target)) target.style.setProperty(p, v, prio);
+      }
     }
   }
   function unmarkAll() {
-    for (const [t, [o, off]] of state.savedOutline) { t.style.outline = o; t.style.outlineOffset = off; }
+    for (const [t, props] of state.savedOutline) for (const [p, v, prio] of props) t.style.setProperty(p, v, prio);
     state.savedOutline.clear();
   }
 
@@ -457,6 +513,7 @@
     button[aria-disabled="true"] { color: #59636e; cursor: default; }
     button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid #0969da; outline-offset: 2px; }
     .x { min-width: 36px; padding: 0; font-size: 18px; line-height: 1; }
+    .p { pointer-events: auto; }
     .msg { margin: 8px 0 0; font-size: 12px; color: #9a6700; }
     .msg:empty { display: none; }
   `;
@@ -482,8 +539,19 @@
   // synthetic events at any element it can reach.
   const trusted = (fn) => (e) => { if (e.isTrusted) fn(e); };
 
+  // The host element sits in the page's DOM, so page CSS can style it. Inline !important
+  // pins it to a zero-size box: the page cannot hide it, or blow it up into a cover over
+  // its own trap fields. The visible panel (.p) lives in the closed root, out of reach.
+  const HOST_STYLE = {
+    display: 'block', position: 'fixed', top: 'auto', left: 'auto', right: '0', bottom: '0',
+    width: '0', height: '0', margin: '0', padding: '0', border: '0', background: 'transparent',
+    transform: 'none', filter: 'none', opacity: '1', visibility: 'visible', 'clip-path': 'none',
+    'pointer-events': 'none', 'z-index': '2147483647', overflow: 'visible',
+  };
+
   function buildPanel() {
     const host = el('div', { 'data-shukatsu-autofill': '' });
+    for (const k in HOST_STYLE) host.style.setProperty(k, HOST_STYLE[k], 'important');
     // Closed, so page scripts cannot reach the panel. Test pages keep it open to read it.
     const root = host.attachShadow({ mode: TEST ? 'open' : 'closed' });
     const box = el('section', { class: 'p', role: 'dialog', 'aria-label': '就活オートフィル' });
@@ -511,7 +579,13 @@
     select.append(el('option', { value: '' }, '自動（判定まかせ）'));
     select.append(el('option', { value: 'skip' }, '入れない'));
     for (const k of Object.keys(C.SLOTS)) select.append(el('option', { value: k }, C.SLOTS[k]));
-    sel.append(selInfo, select);
+    // Choosing only previews; nothing goes into the page until 入れる is pressed. Moving
+    // through the list with arrow keys fires change for every item passed.
+    const applyRow = el('div', { class: 'row' });
+    const apply = el('button', { class: 'apply', type: 'button', 'aria-disabled': 'true' }, '入れる');
+    const applyNote = el('span', null, '選んだ項目をこの欄に入れて、このサイト用に覚えます');
+    applyRow.append(apply, applyNote);
+    sel.append(selInfo, select, applyRow);
     const resetRow = el('div', { class: 'row' });
     const reset = el('button', { class: 'reset', type: 'button' }, 'リセット');
     resetRow.append(reset, el('span', null, 'このサイトで選び直した項目を消します'));
@@ -523,9 +597,10 @@
     toggle.addEventListener('click', trusted(() => { state.collapsed = !state.collapsed; refreshPanel(); }));
     close.addEventListener('click', trusted(closePanel));
     next.addEventListener('click', trusted(goNext));
-    select.addEventListener('change', trusted(() => onPick(select.value)));
+    select.addEventListener('change', trusted(() => preview(select.value)));
+    apply.addEventListener('click', trusted(() => { if (apply.getAttribute('aria-disabled') !== 'true') onPick(select.value); }));
     reset.addEventListener('click', trusted(onReset));
-    return { host, box, short, toggle, sum, next, nextNote, list, selInfo, select, msg };
+    return { host, box, short, toggle, sum, next, nextNote, list, selInfo, select, apply, msg };
   }
 
   function counts() {
@@ -578,6 +653,7 @@
     p.selInfo.textContent = DEFAULT_SELINFO;
     p.select.value = '';
     p.select.disabled = true;
+    p.apply.setAttribute('aria-disabled', 'true');
     p.msg.textContent = '';
   }
 
@@ -586,17 +662,30 @@
       (f.kind === 'radio' && f.els.some((r) => [...(r.labels || [])].some((l) => l.contains(target)))));
   }
 
-  const onFocusEvent = (e) => select(fieldOf(e.target));
+  // Only real focus changes pick the field to fix; a page can dispatch focusin at will.
+  const onFocusEvent = trusted((e) => select(fieldOf(e.target)));
+
+  const fieldLabel = (f) => clean([f.clues.near, f.clues.own || f.clues.before].join(' ')).slice(0, 40) || '見出しのない欄';
 
   function select(f) {
     const p = state.panel;
     if (!f || !p) return;
     state.selected = f;
-    const label = clean([f.clues.near, f.clues.own || f.clues.before].join(' ')).slice(0, 40) || '見出しのない欄';
-    p.selInfo.textContent = '選んだ欄: ' + label + '\n' + (REASON[f.status] ? REASON[f.status](f) : '');
+    p.selInfo.textContent = '選んだ欄: ' + fieldLabel(f) + '\n' + (REASON[f.status] ? REASON[f.status](f) : '');
     p.select.disabled = false;
     const map = hasOwn(state.sites, state.host) ? state.sites[state.host] : {};
     p.select.value = hasOwn(map, f.key) ? map[f.key] : '';
+    p.apply.setAttribute('aria-disabled', 'true');
+  }
+
+  // A choice in the list only says what 入れる would do; the field is not touched.
+  function preview(value) {
+    const f = state.selected;
+    const p = state.panel;
+    if (!f || !p) return;
+    const what = value === 'skip' ? '何も入れない' : value ? '「' + C.SLOTS[value] + '」を入れる' : '自動の判定に戻す';
+    p.selInfo.textContent = '選んだ欄: ' + fieldLabel(f) + '\n「入れる」を押すと、' + what + '。';
+    p.apply.setAttribute('aria-disabled', 'false');
   }
 
   function goNext() {
