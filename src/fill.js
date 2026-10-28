@@ -39,6 +39,7 @@
     selected: null,
     panel: null,
     collapsed: null,
+    unseen: 0,           // recognised fields of the form that were dropped as hidden
   };
 
   // ---- reading the page -------------------------------------------------------------
@@ -59,23 +60,26 @@
 
   // A field counts only if the user can see it, so a page cannot collect data through
   // fields that are transparent, off the page, clipped, tiny, filtered or covered.
-  // Hiding tricks cannot all be listed; anything this cannot confirm counts as hidden.
-  function shown(el, hitTargets) {
+  // Hiding tricks cannot all be listed (plan 2 keeps birth, gender, address and phone out of
+  // this: they need a click). This check must not get so strict that ordinary layouts
+  // (drop shadows, fading scroll boxes, backgrounds) stop being filled: tests/forms/normal*.html.
+  // minOpacity is stricter for the field the user clicked, where a faint field over a decoy
+  // would take the click.
+  function shown(el, hitTargets, minOpacity) {
     if (el.closest('[inert], [aria-hidden="true"]')) return false;
     const r = el.getBoundingClientRect();
     if (r.width < MIN_SIZE || r.height < MIN_SIZE) return false;
     const de = document.documentElement;
-    const docW = Math.max(de.scrollWidth, innerWidth), docH = Math.max(de.scrollHeight, innerHeight);
-    if (r.right + scrollX <= 0 || r.bottom + scrollY <= 0 || r.left + scrollX >= docW || r.top + scrollY >= docH) return false;
-    let opacity = 1;
+    let opacity = 1, inScrollBox = false;
     for (let n = el; n && n.nodeType === Node.ELEMENT_NODE; n = n.parentElement) {
       const cs = getComputedStyle(n);
       if (cs.display === 'none' || cs.visibility !== 'visible') return false;
+      if (n !== el && n !== document.body && n !== de && /auto|scroll/.test(cs.overflowX + ' ' + cs.overflowY)) inScrollBox = true;
       // Nested opacities multiply: .2 three times is .008.
       opacity *= Number(cs.opacity);
-      if (opacity < 0.1) return false;
-      if (cs.filter && cs.filter !== 'none') return false;
-      if ((cs.maskImage && cs.maskImage !== 'none') || (cs.webkitMaskImage && cs.webkitMaskImage !== 'none')) return false;
+      if (opacity < (minOpacity || 0.1)) return false;
+      if (filterHides(cs.filter)) return false;
+      if (maskHides(cs.maskImage) || maskHides(cs.webkitMaskImage)) return false;
       if (cs.clipPath && cs.clipPath !== 'none') return false;
       if (cs.clip && cs.clip !== 'auto') return false;
       if (n !== el && n !== document.body && n !== de && /hidden|clip/.test(cs.overflowX + ' ' + cs.overflowY)) {
@@ -84,19 +88,71 @@
             Math.min(r.bottom, p.bottom) - Math.max(r.top, p.top) < MIN_SIZE) return false;
       }
     }
-    // A text box whose text cannot be seen (transparent or tiny letters) is hidden too.
-    if (el.matches('input:not([type="radio"]), select, textarea')) {
+    // Outside the page. A field in a scroll box (a modal, a wide table) can lie outside the
+    // page's own size and still be scrolled to; covered() scrolls there and looks.
+    const docW = Math.max(de.scrollWidth, innerWidth), docH = Math.max(de.scrollHeight, innerHeight);
+    if (!inScrollBox && (r.right + scrollX <= 0 || r.bottom + scrollY <= 0 || r.left + scrollX >= docW || r.top + scrollY >= docH)) return false;
+    // A text box whose text cannot be seen (transparent, same colour as the box, or tiny letters) is hidden too.
+    if (el.matches('input:not([type="radio"]):not([type="checkbox"]), select, textarea')) {
       const cs = getComputedStyle(el);
       if (alpha(cs.color) < 0.1 || parseFloat(cs.fontSize) < 6) return false;
+      if (cs.webkitTextFillColor && alpha(cs.webkitTextFillColor) < 0.1) return false;
+      const bg = backgroundOf(el);
+      if (bg && contrast(cs.webkitTextFillColor && alpha(cs.webkitTextFillColor) >= 0.1 ? cs.webkitTextFillColor : cs.color, bg) < 1.5) return false;
     }
     return !covered(el, hitTargets);
   }
 
+  // A filter that leaves the field readable (drop-shadow, grayscale...) is fine.
+  function filterHides(filter) {
+    if (!filter || filter === 'none') return false;
+    const fn = (name) => [...filter.matchAll(new RegExp(name + '\\(([^)]*)\\)', 'g'))].map((m) => parseFloat(m[1]) * (/%/.test(m[1]) ? 0.01 : 1));
+    return fn('opacity').some((v) => v < 0.1) || fn('brightness').some((v) => v < 0.1) ||
+      fn('contrast').some((v) => v < 0.2) || fn('blur').some((v) => v > 3);
+  }
+  // A gradient mask that keeps some part opaque (a scroll box fading at the edge) is fine;
+  // one with no opaque stop, or an image mask, may hide the whole field.
+  function maskHides(mask) {
+    if (!mask || mask === 'none') return false;
+    if (!/gradient\(/.test(mask) || /url\(/.test(mask)) return true;
+    return !hasOpaqueStop(mask);
+  }
+  // Computed gradients list their colours as rgb()/rgba(); named colours are kept for safety.
+  function hasOpaqueStop(gradient) {
+    const colors = gradient.match(/(rgba?|hsla?|oklch|oklab|lab|lch|color)\([^)]*\)|#[0-9a-f]{3,8}\b|\b(black|white|transparent)\b/gi) || [];
+    return colors.some((c) => alpha(c) >= 0.5);
+  }
+
+  // Alpha of a computed colour: rgb(), rgba(), and the "/ a" form of the newer colour functions.
   function alpha(color) {
-    const m = String(color).match(/rgba?\(([^)]+)\)/);
+    const s = String(color).trim();
+    if (s === 'transparent') return 0;
+    const m = s.match(/^[a-z-]+\(([^)]*)\)$/i);
     if (!m) return 1;
-    const parts = m[1].split(/[\s,/]+/).filter(Boolean);
-    return parts.length >= 4 ? Number(parts[3]) : 1;
+    const slash = m[1].split('/');
+    if (slash.length > 1) { const a = slash[1].trim(); return /%$/.test(a) ? parseFloat(a) / 100 : parseFloat(a); }
+    const parts = m[1].split(/[\s,]+/).filter(Boolean);
+    return /^rgba?$|^hsla?$/i.test(s.split('(')[0]) && parts.length >= 4 ? Number(parts[3]) : 1;
+  }
+  const rgb = (color) => { const m = String(color).match(/^rgba?\(([^)]*)\)$/); return m ? m[1].split(/[\s,/]+/).filter(Boolean).slice(0, 3).map(Number) : null; };
+  // The first opaque background behind the field, or null when an image or an unknown colour
+  // is in the way (then the contrast cannot be told and the field is not judged by it).
+  function backgroundOf(el) {
+    for (let n = el; n && n.nodeType === Node.ELEMENT_NODE; n = n.parentElement) {
+      const cs = getComputedStyle(n);
+      if (cs.backgroundImage && cs.backgroundImage !== 'none') return null;
+      const a = alpha(cs.backgroundColor);
+      if (a >= 0.95) return rgb(cs.backgroundColor) ? cs.backgroundColor : null;
+      if (a > 0.05) return null;
+    }
+    return 'rgb(255, 255, 255)';
+  }
+  function contrast(fg, bg) {
+    const a = rgb(fg), b = rgb(bg);
+    if (!a || !b) return 21;
+    const lum = (c) => { const [r, g, b2] = c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b2; };
+    const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+    return (x + 0.05) / (y + 0.05);
   }
 
   // Covered by another element (our own panel counts as a cover too: the user cannot see
@@ -117,10 +173,11 @@
       return { onScreen, hit };
     };
     let res = probe();
-    if (res.onScreen === 0) {
+    // Off screen, or scrolled out of a scroll box (a modal, a long terms box): bring it in view.
+    if (res.onScreen === 0 || res.hit === 0) {
       // Remember every scroll position scrollIntoView may change, then put them back.
       const saved = [];
-      for (let n = el.parentElement; n; n = n.parentElement) if (n.scrollTop || n.scrollLeft || n.scrollHeight > n.clientHeight) saved.push([n, n.scrollLeft, n.scrollTop]);
+      for (let n = el.parentElement; n; n = n.parentElement) if (n.scrollTop || n.scrollLeft || n.scrollHeight > n.clientHeight || n.scrollWidth > n.clientWidth) saved.push([n, n.scrollLeft, n.scrollTop]);
       const sx = scrollX, sy = scrollY;
       el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
       res = probe();
@@ -131,15 +188,18 @@
   }
 
   // elementFromPoint looks straight through pointer-events:none, so an opaque box with it
-  // can cover a field unseen by the hit test. These boxes are listed once per collect().
+  // (a decoy input too) can cover a field unseen by the hit test. Listed once per collect().
+  // A background put behind the content (negative z-index) and a faint gradient are not covers.
   let ghosts = [];
   function findGhosts() {
     const out = [];
     for (const n of document.body ? document.body.querySelectorAll('*') : []) {
-      if (n.matches(CONTROL)) continue;
       const cs = getComputedStyle(n);
       if (cs.pointerEvents !== 'none' || cs.visibility !== 'visible' || Number(cs.opacity) < 0.5) continue;
-      if (alpha(cs.backgroundColor) < 0.5 && cs.backgroundImage === 'none') continue;
+      if (parseInt(cs.zIndex, 10) < 0) continue;
+      const img = cs.backgroundImage;
+      const faintGradient = /gradient\(/.test(img) && !/url\(/.test(img) && !hasOpaqueStop(img);
+      if (alpha(cs.backgroundColor) < 0.5 && (img === 'none' || faintGradient)) continue;
       const r = n.getBoundingClientRect();
       if (r.width < MIN_SIZE || r.height < MIN_SIZE) continue;
       out.push(n);
@@ -154,13 +214,14 @@
     });
   }
 
-  function usable(el) {
-    if (el.disabled || el.readOnly || el.type === 'hidden') return false;
+  const isChoice = (el) => el.type === 'radio' || el.type === 'checkbox';
+  const enabled = (el) => !el.disabled && !el.readOnly && el.type !== 'hidden';
+  function seen(el, minOpacity) {
     const labels = [...(el.labels || [])];
     // Styled radios hide the real input; then the label is what the user sees. For other
     // fields the box itself must be on top: a label stretched over it is a cover.
-    if (el.type === 'radio') return shown(el, [el, ...labels]) || labels.some((l) => shown(l, [l, el]));
-    return shown(el, [el]);
+    if (isChoice(el)) return shown(el, [el, ...labels], minOpacity) || labels.some((l) => shown(l, [l, el], minOpacity));
+    return shown(el, [el], minOpacity);
   }
 
   // Inline text next to the field, stopping at the previous / next control.
@@ -307,48 +368,56 @@
     return best;
   }
 
+  // Checkboxes are taken only as a choice between items of the profile (□男性 □女性, □文系 □理系),
+  // never a single box such as "利用規約に同意する".
+  const CHECK_SLOTS = ['gender', 'bunri'];
+
   function collect() {
     grids = new WeakMap();
     ghosts = findGhosts();
     let fields = [];
-    const radioGroups = new Map();
+    const choiceGroups = new Map();
     for (const el of document.querySelectorAll(CONTROL)) {
       const tag = el.tagName.toLowerCase();
       const type = tag === 'input' ? (el.getAttribute('type') || '').toLowerCase() : tag;
-      if (tag === 'input' && type !== 'radio' && !TEXT_TYPES.includes(type)) continue;
-      if (!usable(el)) continue;
-      if (type === 'radio') {
-        // Same name in the same form is one group; unnamed radios group by their parent.
-        const owner = el.name ? (el.form || document) : el.parentElement;
-        const byName = radioGroups.get(owner) || new Map();
-        radioGroups.set(owner, byName);
-        const g = byName.get(el.name);
-        if (g) { g.els.push(el); continue; }
-        const f = { kind: 'radio', els: [el], tag, type };
-        byName.set(el.name, f);
+      if (tag === 'input' && !isChoice(el) && !TEXT_TYPES.includes(type)) continue;
+      if (!enabled(el)) continue;
+      // Hidden fields are read too, only to be counted in the panel; nothing goes into them.
+      const visible = seen(el);
+      if (isChoice(el)) {
+        // Same name in the same form is one group; unnamed ones group by their parent.
+        const owner = (el.name ? (el.form || document) : (el.closest('label') || el).parentElement);
+        const byName = choiceGroups.get(owner) || new Map();
+        choiceGroups.set(owner, byName);
+        const id = type + ':' + el.name;
+        const g = byName.get(id);
+        if (g) { g.els.push(el); g.visible = g.visible || visible; continue; }
+        const f = { kind: type === 'radio' ? 'radio' : 'check', els: [el], tag, type, visible };
+        byName.set(id, f);
         fields.push(f);
         continue;
       }
-      fields.push({ kind: tag === 'select' ? 'select' : 'text', els: [el], tag, type });
+      fields.push({ kind: tag === 'select' ? 'select' : 'text', els: [el], tag, type, visible });
     }
 
     const groups = new Map();
     for (const f of fields) {
       const el = f.els[0];
-      const info = rowInfo(f.kind === 'radio' ? (el.closest('label') || el) : el);
-      const label = f.kind === 'radio' ? '' : labelText(el);
+      const choice = f.kind === 'radio' || f.kind === 'check';
+      const info = rowInfo(choice ? (el.closest('label') || el) : el);
+      const label = choice ? '' : labelText(el);
       let options = '', range = null;
       if (f.kind === 'select') {
         options = [...el.options].slice(0, 60).map((o) => o.text).join(' ');
         range = optionRange(el);
-      } else if (f.kind === 'radio') {
+      } else if (choice) {
         options = f.els.map(radioText).join(' ');
       }
-      const after = f.kind === 'radio' ? '' : adjacentText(el, 1);
+      const after = choice ? '' : adjacentText(el, 1);
       f.clues = {
-        own: f.kind === 'radio' ? '' : clean([label, el.getAttribute('title'), el.getAttribute('placeholder')].join(' ')),
+        own: choice ? '' : clean([label, el.getAttribute('title'), el.getAttribute('placeholder')].join(' ')),
         // With a real label, the text before the box is usually the previous field's leftovers.
-        before: f.kind === 'radio' || label ? '' : adjacentText(el, -1),
+        before: choice || label ? '' : adjacentText(el, -1),
         after: UNIT.test(after) ? after.match(UNIT)[0] : '',
         row: info.row, near: info.near,
         attr: [el.name, el.id].filter(Boolean).join(' '),
@@ -360,12 +429,19 @@
     }
 
     let classified = fields.map((f) => C.classify(f.clues));
-    const scope = chooseScope(fields, classified);
-    const keep = fields.map((f) => formOf(f.els[0]) === scope);
+    // A checkbox group that is not a profile choice is dropped as if it were not there.
+    const isField = fields.map((f, i) => f.kind !== 'check' || (f.els.length >= 2 && !!classified[i] && CHECK_SLOTS.includes(classified[i].base)));
+    fields = fields.filter((_, i) => isField[i]);
+    classified = classified.filter((_, i) => isField[i]);
+    const shownFields = fields.filter((f) => f.visible);
+    const scope = chooseScope(shownFields, classified.filter((_, i) => fields[i].visible));
+    // Recognised fields of the form in use that were dropped as hidden, for the panel.
+    state.unseen = fields.filter((f, i) => !f.visible && classified[i] && formOf(f.els[0]) === scope).length;
+    const keep = fields.map((f) => f.visible && formOf(f.els[0]) === scope);
     fields = fields.filter((_, i) => keep[i]);
     classified = classified.filter((_, i) => keep[i]).map((r, i) => (r ? { base: r.base, part: r.part, group: fields[i].group } : null));
 
-    const slots = C.assignSlots(classified);
+    const slots = C.refineAddress(C.assignSlots(classified));
     const runs = C.runIds(classified);
     const keys = C.fieldKeys(fields.map((f) => ({
       tag: f.tag, name: f.els[0].name, id: f.els[0].id, path: location.pathname,
@@ -401,13 +477,14 @@
     Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, value);
   }
 
+  const isGroup = (f) => f.kind === 'radio' || f.kind === 'check';
   function current(f) {
-    if (f.kind === 'radio') { const i = f.els.findIndex((r) => r.checked); return i < 0 ? '' : i + ':' + f.els[i].value; }
+    if (isGroup(f)) return f.els.map((r, i) => (r.checked ? i + ':' + r.value : '')).filter(Boolean).join(',');
     return f.els[0].value;
   }
   function isEmpty(f) {
     const el = f.els[0];
-    if (f.kind === 'radio') return !f.els.some((r) => r.checked);
+    if (isGroup(f)) return !f.els.some((r) => r.checked);
     if (f.kind === 'select') return el.selectedIndex <= 0 || el.value === '';
     return el.value.trim() === '';
   }
@@ -427,9 +504,11 @@
       setNativeValue(el, el.options[i].value);
       el.selectedIndex = i;
       fire(el);
-    } else if (f.kind === 'radio') {
+    } else if (isGroup(f)) {
       const i = C.matchOption(f.els.map((r) => ({ value: r.value, text: radioText(r) })), f.slot, value);
       if (i < 0) return 'nomatch';
+      // A checkbox pair may already have the other box ticked by us; only one stays.
+      if (f.kind === 'check') f.els.forEach((r, k) => { if (k !== i && r.checked) r.click(); });
       if (!f.els[i].checked) f.els[i].click();
       fire(f.els[i]);
     } else {
@@ -443,19 +522,22 @@
   }
 
   function clearField(f) {
-    if (f.kind === 'radio') f.els.forEach((r) => { r.checked = false; });
+    if (isGroup(f)) f.els.forEach((r) => { r.checked = false; });
     else if (f.kind === 'select') f.els[0].selectedIndex = 0;
     else setNativeValue(f.els[0], '');
     fire(f.els[0]);
     state.filled.delete(f.els[0]);
   }
 
-  const OUTLINE = { filled: '2px solid #1a7f37', unknown: '2px dashed #9a6700', nodata: '2px dashed #9a6700', nomatch: '2px dashed #9a6700', toolong: '2px dashed #9a6700' };
+  const OUTLINE = {
+    filled: '2px solid #1a7f37', click: '2px dotted #0969da',
+    unknown: '2px dashed #9a6700', nodata: '2px dashed #9a6700', nomatch: '2px dashed #9a6700', toolong: '2px dashed #9a6700',
+  };
   // !important so a page cannot hide which fields were filled (outline:none!important).
   const OUTLINE_PROPS = ['outline', 'outline-offset'];
   function mark(f) {
     for (const e of f.els) {
-      const target = f.kind === 'radio' && e.labels && e.labels[0] ? e.labels[0] : e;
+      const target = isGroup(f) && e.labels && e.labels[0] ? e.labels[0] : e;
       if (!state.savedOutline.has(target)) {
         state.savedOutline.set(target, OUTLINE_PROPS.map((p) => [p, target.style.getPropertyValue(p), target.style.getPropertyPriority(p)]));
       }
@@ -521,6 +603,7 @@
   const DEFAULT_SELINFO = '直したい欄をクリックすると、その欄に入れる項目をここで選べます。';
   const REASON = {
     filled: (f) => '入れた項目: ' + C.SLOTS[f.slot],
+    click: (f) => (isGroup(f) ? '「' + C.SLOTS[f.slot] + '」は、自分で選んでください。' : 'この欄をクリックすると「' + C.SLOTS[f.slot] + '」が入ります。'),
     unknown: () => '何の項目か判定できませんでした。下で選ぶと入ります。',
     nodata: (f) => '「' + C.SLOTS[f.slot] + '」がプロフィールに登録されていません。',
     nomatch: (f) => '「' + C.SLOTS[f.slot] + '」に合う選択肢がありませんでした。',
@@ -571,7 +654,7 @@
     const details = el('details');
     const list = el('ul');
     details.append(el('summary', null, '入れた項目'), list);
-    const note = el('p', { class: 'note' }, '送信の前に、入った内容を見直してください。緑の枠が入れた欄、点線の枠が入らなかった欄です。');
+    const note = el('p', { class: 'note' }, '生年月日・性別・住所・電話は、クリックした欄にだけ入れます（青い点の枠）。緑の枠が入れた欄、茶色の点線の枠が入らなかった欄です。送信の前に見直してください。');
     const sel = el('div', { class: 'sel' });
     const selInfo = el('p', { class: 'selinfo', 'aria-live': 'polite' }, DEFAULT_SELINFO);
     const select = el('select', { 'aria-label': '選んだ欄に入れる項目' });
@@ -607,6 +690,7 @@
     const n = (pred) => state.fields.filter(pred).length;
     return {
       filled: n((f) => f.status === 'filled'),
+      click: n((f) => f.status === 'click'),
       missed: n((f) => MISSED.includes(f.status)),
       kept: n((f) => f.status === 'kept'),
     };
@@ -619,9 +703,11 @@
     const c = counts();
     p.box.classList.toggle('small', state.collapsed);
     p.toggle.textContent = state.collapsed ? '開く' : '畳む';
-    p.short.textContent = '入れた' + c.filled + '・入らなかった' + c.missed;
+    p.short.textContent = '入れた' + c.filled + '・クリック待ち' + c.click + '・入らなかった' + c.missed;
     p.sum.textContent = '';
-    p.sum.append('入れた', el('b', null, String(c.filled)), '・入らなかった', el('b', null, String(c.missed)), '・元から入っていた', el('b', null, String(c.kept)));
+    p.sum.append('入れた', el('b', null, String(c.filled)), '・クリックで入る', el('b', null, String(c.click)),
+      '・入らなかった', el('b', null, String(c.missed)), '・元から入っていた', el('b', null, String(c.kept)));
+    if (state.unseen) p.sum.append('・見えないので入れなかった', el('b', null, String(state.unseen)));
     p.next.setAttribute('aria-disabled', c.missed ? 'false' : 'true');
     p.nextNote.textContent = c.missed ? '入らなかった欄へ順に移ります' : '入らなかった欄はありません';
     p.list.textContent = '';
@@ -633,17 +719,23 @@
     if (!state.panel) {
       state.panel = buildPanel();
       document.addEventListener('focusin', onFocusEvent, true);
+      document.addEventListener('pointerdown', onUserPointer, true);
+      document.addEventListener('click', onUserPointer, true);
     }
     if (!state.panel.host.isConnected) document.documentElement.append(state.panel.host);
     refreshPanel();
   }
 
-  // Closing keeps the outlines so the user can still see what to check.
+  // Closing keeps the outlines so the user can still see what to check. Clicks no longer
+  // fill, so the "click to fill" outlines go.
   function closePanel() {
     document.removeEventListener('focusin', onFocusEvent, true);
+    document.removeEventListener('pointerdown', onUserPointer, true);
+    document.removeEventListener('click', onUserPointer, true);
     if (state.panel) state.panel.host.remove();
     state.panel = null;
     state.selected = null;
+    for (const f of state.fields) if (f.status === 'click') { f.status = 'waiting'; mark(f); }
   }
 
   function clearSelection() {
@@ -658,12 +750,41 @@
   }
 
   function fieldOf(target) {
-    return state.fields.find((f) => f.els.includes(target) ||
-      (f.kind === 'radio' && f.els.some((r) => [...(r.labels || [])].some((l) => l.contains(target)))));
+    const label = target && target.closest ? target.closest('label') : null;
+    const control = label && label.control;
+    return state.fields.find((f) => f.els.includes(target) || (control && f.els.includes(control)) ||
+      (isGroup(f) && f.els.some((r) => [...(r.labels || [])].some((l) => l.contains(target)))));
   }
 
   // Only real focus changes pick the field to fix; a page can dispatch focusin at will.
   const onFocusEvent = trusted((e) => select(fieldOf(e.target)));
+
+  // Plan 2: birth, gender, address and phone go only into a field the user clicked, with the
+  // other boxes of the same split field (郵便番号 3+4, 電話 3つ). The signal is a real pointer
+  // press or click: el.focus() from the page fires a trusted focusin, so focus is not enough.
+  // The clicked field must be plainly visible right now, so a faint field laid over a decoy,
+  // or one under a box that lets clicks through, does not take the click.
+  const onUserPointer = trusted((e) => {
+    const f = fieldOf(e.target);
+    if (!f || f.status !== 'click') return;
+    if (isGroup(f)) {
+      // Ticking a choice is the user's own answer; it is left as they chose.
+      if (e.type === 'click') setTimeout(() => { if (!isEmpty(f)) { f.status = 'kept'; mark(f); refreshPanel(); } }, 0);
+      return;
+    }
+    ghosts = findGhosts();
+    if (!seen(f.els[0], 0.5)) { setMsg('この欄ははっきり見えていないので、入れていません。'); return; }
+    const run = f.run == null ? [f] : state.fields.filter((g) => g.run === f.run && g.status === 'click');
+    // The user may have typed into a box without clicking it (Tab); as in decisions A and B,
+    // a split field with any box of theirs is left alone whole.
+    if (run.some((g) => !isEmpty(g))) {
+      for (const g of run) { g.status = 'kept'; mark(g); }
+    } else {
+      for (const g of run) { g.status = fillField(g); mark(g); }
+    }
+    refreshPanel();
+    select(f);
+  });
 
   const fieldLabel = (f) => clean([f.clues.near, f.clues.own || f.clues.before].join(' ')).slice(0, 40) || '見出しのない欄';
 
@@ -784,6 +905,8 @@
     for (const f of state.fields) {
       if (!isEmpty(f) && !isOurs(f)) f.status = 'kept';
       else if (!f.mapped && f.run != null && keptRuns.has(f.run)) f.status = 'kept';
+      // Plan 2, also for an item chosen for this site: it waits for the user's click.
+      else if (C.needsClick(f.slot) && !isOurs(f)) f.status = 'click';
       else f.status = fillField(f);
       mark(f);
     }

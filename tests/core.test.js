@@ -159,6 +159,60 @@ test('date part from select range beats text', () => {
   assert.equal(part({ row: '卒業予定', optionRange: { min: 1, max: 12 } }), 'gradMonth');
 });
 
+// Headings copied from a real sign-up form (clover-navi.com). The table's top heading
+// lists several topics, so it must only be used when the nearest heading says nothing.
+test('the nearest heading decides before the big heading above the table (site 2a)', () => {
+  const big = 'お名前[必須] 全角 お名前、性別、生年';
+  assert.deepEqual(C.classify({ near: 'お名前[必須] 全角', row: big, before: '姓' }), { base: 'name', part: 'lastName' });
+  assert.equal(base({ near: 'お名前[必須] 全角カナ', row: 'お名前[必須] 全角カナ お名前、性別、生年', before: 'セイ' }), 'nameKana');
+  assert.deepEqual(C.classify({ near: '生まれた年[必須] 半角数字・4桁', row: '生まれた年[必須] 半角数字・4桁 お名前、性別、生年', before: '西暦', after: '年' }), { base: 'birth', part: 'birthYear' });
+  assert.equal(base({ near: 'メールアドレス 半角英数で入力', row: 'メールアドレス 半角英数で入力 メールアドレス（クローバーナビにログインするためのユーザーIDになります）', own: 'PCメールアドレス' }), 'email');
+  // The big heading still helps when the near one is empty or says nothing usable.
+  assert.equal(base({ near: '', row: '性別' }), 'gender');
+  assert.equal(base({ near: '（半角）', row: '（半角） 携帯電話番号' }), 'telMobile');
+  // SKIP and other people are judged on the near heading, own label and attributes only.
+  assert.equal(base({ near: 'ログインID', row: 'ログインID 会員情報' }), null);
+  assert.equal(base({ near: '保護者氏名', row: '保護者氏名 基本情報' }), null);
+  assert.equal(base({ near: '氏名', row: '氏名 保護者の方も確認してください' }), 'name');
+});
+test('"生まれた年" and "生年" are the birth date (site 2b)', () => {
+  assert.equal(base({ row: '生まれた年' }), 'birth');
+  assert.equal(base({ row: '生年' }), 'birth');
+  assert.equal(part({ row: '生まれた月', after: '月' }), 'birthMonth');
+});
+
+// Site 2c: a combined address box must not repeat what the form asks for separately.
+test('refineAddress drops parts the same address block asks for separately', () => {
+  assert.deepEqual(C.refineAddress(['postal', 'pref', 'address', 'building']), ['postal', 'pref', 'cityStreet', 'building']);
+  assert.deepEqual(C.refineAddress(['postal', 'pref', 'address']), ['postal', 'pref', 'cityRest']);
+  assert.deepEqual(C.refineAddress(['address', 'building']), ['prefCityStreet', 'building']);
+  assert.deepEqual(C.refineAddress(['pref', 'city', 'address']), ['pref', 'city', 'streetBuilding']);
+  assert.deepEqual(C.refineAddress(['pref', 'cityRest', 'building']), ['pref', 'cityStreet', 'building']);
+  assert.deepEqual(C.refineAddress(['streetBuilding', 'building']), ['street', 'building']);
+  // Home and current addresses are separate; other items end the block.
+  assert.deepEqual(C.refineAddress(['pref', 'homeAddress', 'homeBuilding']), ['pref', 'homePrefCityStreet', 'homeBuilding']);
+  assert.deepEqual(C.refineAddress(['address', 'email', 'building']), ['address', 'email', 'building']);
+  assert.deepEqual(C.refineAddress(['address', null, 'pref']), ['address', null, 'pref']);
+  assert.deepEqual(C.refineAddress(['postal1', 'postal2', 'homePostal', 'address', 'homeAddress']), ['postal1', 'postal2', 'homePostal', 'address', 'homeAddress']);
+  const p = { pref: '東京都', city: '新宿区', street: '西新宿1-2-3', building: 'ハイツ101', homePref: '大阪府', homeCity: '大阪市北区', homeStreet: '梅田1-1-1' };
+  assert.equal(C.valueFor('prefCityStreet', p, {}), '東京都新宿区西新宿1-2-3');
+  assert.equal(C.valueFor('homePrefCityStreet', p, {}), '大阪府大阪市北区梅田1-1-1');
+});
+
+// Plan 2: these go only into a field the user clicked.
+test('needsClick covers birth, gender, address, phone and the home address', () => {
+  for (const s of ['birth', 'birthYear', 'birthDay', 'gender', 'postal', 'postal2', 'pref', 'city', 'street', 'building',
+    'cityStreet', 'cityRest', 'streetBuilding', 'prefCityStreet', 'address', 'addressKana', 'telMobile', 'telMobile3', 'telHome', 'telHome1',
+    'homePostal', 'homePostal1', 'homePref', 'homeCity', 'homeAddress', 'homeTel', 'homeTel2', 'homePrefCityStreet']) {
+    assert.equal(C.needsClick(s), true, s);
+  }
+  for (const s of ['fullName', 'lastName', 'firstNameKana', 'fullNameRoma', 'email', 'emailConfirm', 'email2', 'university',
+    'faculty', 'department', 'facultyDepartment', 'bunri', 'grad', 'gradYear', 'skip', null, '']) {
+    assert.equal(C.needsClick(s), false, String(s));
+  }
+  for (const s of Object.keys(C.SLOTS)) assert.equal(typeof C.needsClick(s), 'boolean');
+});
+
 // --- assignSlots: split boxes --------------------------------------------------------
 test('split name by order', () => {
   assert.deepEqual(C.assignSlots([{ base: 'name', group: 1 }, { base: 'name', group: 1 }]), ['lastName', 'firstName']);

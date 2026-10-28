@@ -56,14 +56,14 @@
     telHome: '自宅電話', telHome1: '自宅電話（1つ目）', telHome2: '自宅電話（2つ目）', telHome3: '自宅電話（3つ目）',
     postal: '郵便番号', postal1: '郵便番号（前3桁）', postal2: '郵便番号（後4桁）',
     pref: '都道府県', city: '市区町村', street: '町名・番地', building: '建物名・部屋番号',
-    cityStreet: '市区町村と番地', cityRest: '市区町村以下（まとめて）', streetBuilding: '番地と建物名',
+    cityStreet: '市区町村と番地', cityRest: '市区町村以下（まとめて）', streetBuilding: '番地と建物名', prefCityStreet: '都道府県から番地まで',
     address: '住所（まとめて）', addressKana: '住所（カナ）',
     university: '大学名', faculty: '学部', department: '学科・専攻', facultyDepartment: '学部・学科（まとめて）',
     bunri: '文理', grad: '卒業予定', gradYear: '卒業予定（年）', gradMonth: '卒業予定（月）',
     homePostal: '帰省先 郵便番号', homePostal1: '帰省先 郵便番号（前3桁）', homePostal2: '帰省先 郵便番号（後4桁）',
     homePref: '帰省先 都道府県', homeCity: '帰省先 市区町村', homeStreet: '帰省先 町名・番地',
     homeBuilding: '帰省先 建物名', homeCityStreet: '帰省先 市区町村と番地', homeCityRest: '帰省先 市区町村以下（まとめて）',
-    homeStreetBuilding: '帰省先 番地と建物名', homeAddress: '帰省先 住所（まとめて）',
+    homeStreetBuilding: '帰省先 番地と建物名', homePrefCityStreet: '帰省先 都道府県から番地まで', homeAddress: '帰省先 住所（まとめて）',
     homeTel: '帰省先 電話', homeTel1: '帰省先 電話（1つ目）', homeTel2: '帰省先 電話（2つ目）', homeTel3: '帰省先 電話（3つ目）',
   };
 
@@ -97,27 +97,35 @@
   //   row     heading of the row or section the field sits in
   //   attr    name, id and autocomplete attributes
   //   options option texts of a select or labels of a radio group
+  //   near    the nearest heading only (row without the headings further up)
   // Returns { base, part } or null. part is an explicit slot when the clues name one.
-  // The visible words (row + own) decide first; name/id attributes only when the words say nothing,
+  // The visible words decide first; name/id attributes only when the words say nothing,
   // so <label>番地</label><input name="address1"> is a street, not a city.
+  // Among the words, the nearest heading comes first. The row can reach a heading above the
+  // whole table that lists several topics ("お名前、性別、生年", "…ログインするためのユーザーID"),
+  // so it is used only when the nearest heading and the field's own label say nothing.
   function classify(clues) {
     const own = normalize([clues.own, clues.before, clues.after].join(' '));
     const row = normalize(clues.row);
     const attr = normalize(clues.attr);
     const opts = normalize(clues.options);
     const auto = normalize(clues.autocomplete);
+    const near = normalize(clues.near != null ? clues.near : clues.row);
+    const close = [near, own, attr].join(' ');
     const all = [row, own, attr].join(' ');
 
-    // Only the nearest heading counts for "someone else": a form title such as
-    // "エントリー希望の方" further up must not switch off the whole form.
-    const near = normalize(clues.near != null ? clues.near : clues.row);
-    if (SKIP.test(all) || OTHER_PERSON.test([near, own, attr].join(' '))) return null;
+    // A form title such as "エントリー希望の方" or "ログイン情報" further up must not switch off
+    // the fields under it, so "someone else" and "not personal data" use the close words only.
+    if (SKIP.test(close) || OTHER_PERSON.test(close)) return null;
 
     const fromAuto = classifyAutocomplete(auto);
     if (fromAuto) return fromAuto;
 
-    const ctx = { all, clues, home: /帰省|休暇中|実家/.test(all) };
-    return baseFrom(row + ' ' + own, ctx) || baseFrom(attr, ctx) || baseFromOptions(opts, ctx);
+    // 帰省先 is usually the heading of a whole section, so it is read from the far headings too.
+    const home = /帰省|休暇中|実家/.test(all);
+    return baseFrom(near + ' ' + own, { all: close, clues, home }) ||
+      baseFrom(row + ' ' + own, { all, clues, home }) ||
+      baseFrom(attr, { all, clues, home }) || baseFromOptions(opts, { home });
   }
 
   // Not the user's own data, or not personal data at all.
@@ -156,7 +164,7 @@
       if (has(/自宅|固定|home|house|jitaku/, all)) return r('telHome');
       return r('telMobile');
     }
-    if (has(/生年月日|誕生|birth|bday|dob|seinengappi/, t)) return r('birth', datePart(ctx.clues, ['birthYear', 'birthMonth', 'birthDay']));
+    if (has(/生年月日|生まれ|(^|[^学])生年|誕生|birth|bday|dob|seinengappi/, t)) return r('birth', datePart(ctx.clues, ['birthYear', 'birthMonth', 'birthDay']));
     if (has(/性別|gender|(^| )sex|seibetsu/, t)) return r('gender');
     if (has(/卒業|graduat|(^| )grad|sotsugyo/, t)) return r('grad', datePart(ctx.clues, ['gradYear', 'gradMonth', null]));
     if (has(/文理|文系|理系|bunri/, t)) return r('bunri');
@@ -294,6 +302,58 @@
     const out = new Array(fields.length).fill(null);
     runs(fields).forEach(([i, j], n) => { for (let k = i; k < j; k++) out[k] = n; });
     return out;
+  }
+
+  // Parts of an address that each slot holds. A combined box drops the parts that the same
+  // address block asks for in a box of their own: with a 都道府県 select and a マンション名 box
+  // next to it, "住所" is only the city and street (otherwise the building is entered twice).
+  const ADDRESS_PARTS = {
+    pref: ['pref'], city: ['city'], street: ['street'], building: ['building'],
+    cityStreet: ['city', 'street'], cityRest: ['city', 'street', 'building'], streetBuilding: ['street', 'building'],
+    prefCityStreet: ['pref', 'city', 'street'], address: ['pref', 'city', 'street', 'building'],
+  };
+  const IN_ADDRESS_BLOCK = /^(postal[12]?|addressKana)$/;
+  // 'homeCityRest' -> { home: true, key: 'cityRest' }
+  function addressSlot(slot) {
+    if (typeof slot !== 'string') return null;
+    const home = /^home[A-Z]/.test(slot);
+    const key = home ? slot[4].toLowerCase() + slot.slice(5) : slot;
+    if (!hasOwnKey(ADDRESS_PARTS, key) && !IN_ADDRESS_BLOCK.test(key)) return null;
+    return { home, key };
+  }
+  const hasOwnKey = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+
+  // slots: the auto slots of one form in page order. A block is a run of consecutive address
+  // slots (postal codes included); anything else ends it. Current and home addresses are apart.
+  function refineAddress(slots) {
+    const out = slots.slice();
+    let i = 0;
+    while (i < slots.length) {
+      if (!addressSlot(slots[i])) { i++; continue; }
+      let j = i;
+      while (j < slots.length && addressSlot(slots[j])) j++;
+      for (const home of [false, true]) {
+        const members = [];
+        for (let k = i; k < j; k++) { const a = addressSlot(slots[k]); if (a.home === home) members.push([k, a.key]); }
+        const own = new Set(members.filter(([, key]) => ADDRESS_PARTS[key] && ADDRESS_PARTS[key].length === 1).map(([, key]) => key));
+        for (const [k, key] of members) {
+          const parts = ADDRESS_PARTS[key];
+          if (!parts || parts.length === 1) continue;
+          const rest = parts.filter((x) => !own.has(x));
+          if (!rest.length || rest.length === parts.length) continue;
+          const to = Object.keys(ADDRESS_PARTS).find((n) => ADDRESS_PARTS[n].join() === rest.join());
+          if (to) out[k] = home ? 'home' + to[0].toUpperCase() + to.slice(1) : to;
+        }
+      }
+      i = j;
+    }
+    return out;
+  }
+
+  // Plan 2: items that could hurt if a page collected them through a field the user cannot
+  // see go only into a field the user clicked. Names, school and e-mail are filled at once.
+  function needsClick(slot) {
+    return typeof slot === 'string' && /^(birth|gender|postal|pref|city|street|building|address|tel|home)/.test(slot);
   }
 
   // Keys that identify a field across visits, for the per-site choices.
@@ -441,6 +501,8 @@
         break;
       }
       case 'cityStreet': out = v('city') + v('street'); break;
+      case 'prefCityStreet': out = v('pref') + v('city') + v('street'); break;
+      case 'homePrefCityStreet': out = v('homePref') + v('homeCity') + v('homeStreet'); break;
       case 'homeCityStreet': out = v('homeCity') + v('homeStreet'); break;
       case 'cityRest': out = join([v('city') + v('street'), v('building')], ' '); break;
       case 'homeCityRest': out = join([v('homeCity') + v('homeStreet'), v('homeBuilding')], ' '); break;
@@ -526,7 +588,7 @@
 
   const api = {
     PREFS, PROFILE_FIELDS, PROFILE_KEYS, SLOTS, MAX_SITES, MAX_FIELDS_PER_SITE, MAX_KEY_LENGTH,
-    normalize, classify, assignSlots, runIds, fieldKeys, validHost, valueFor, matchOption,
+    normalize, classify, assignSlots, runIds, refineAddress, needsClick, fieldKeys, validHost, valueFor, matchOption,
     toHiragana, toKatakana, toHalfKana, kanaStyle, wantsHyphen, splitTel,
     sanitizeProfile, sanitizeSites,
   };

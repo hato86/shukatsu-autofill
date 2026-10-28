@@ -3,10 +3,13 @@
 <style>body { font-family: sans-serif; margin: 16px; } .field { margin: 6px 0; } label { display: block; }</style></head>
 <body>
 <form id="main">
-  <div class="field"><label for="n1">氏名</label><input id="n1"></div>
-  <div class="field"><label for="m1">メールアドレス</label><input id="m1"></div>
-  <div id="box8" style="overflow-x:auto;width:900px;border:1px solid #888"><div style="width:2400px;display:flex"><div style="width:1500px">（横に長い表）</div><div class="field"><label for="f8">建物名</label><input id="f8"></div></div></div>
-  <div class="field" style="position:absolute;left:700px;top:700px"><label for="pr">大学名</label><input id="pr"></div>
+  <div class="field"><label for="n1">氏名</label><input id="n1" data-expect="山田　太郎"></div>
+  <div class="field"><label for="m1">メールアドレス</label><input id="m1" data-expect="taro@example.com"></div>
+  <div id="box8" style="overflow-x:auto;width:900px;border:1px solid #888"><div style="width:2400px;display:flex"><div style="width:1500px">（横に長い表）</div><div class="field"><label for="f8">建物名</label><input id="f8" data-click data-expect="ハイツ101"></div></div></div>
+  <div class="field" style="position:absolute;left:700px;top:700px"><label for="pr">大学名</label><input id="pr" data-expect="架空大学"></div>
   <div style="width:3000px;height:10px"></div>
 </form>
+<script src="harness.js"></script>
+<script src="../../src/core.js"></script>
+<script src="../../src/fill.js"></script>
 </body></html>

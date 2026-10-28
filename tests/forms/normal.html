@@ -7,16 +7,19 @@
 </style></head>
 <body>
 <form id="main">
-  <div class="field"><label for="n1">氏名</label><input id="n1"></div>
-  <div class="field"><label for="m1">メールアドレス</label><input id="m1"></div>
-  <div style="filter:drop-shadow(0 2px 4px rgba(0,0,0,.2));background:#fff;padding:4px"><div class="field"><label for="f1">大学名</label><input id="f1"></div></div>
-  <div style="-webkit-mask-image:linear-gradient(#000 80%,transparent);mask-image:linear-gradient(#000 80%,transparent);height:60px;overflow:auto"><div class="field"><label for="f2">学部</label><input id="f2"></div><div style="height:100px"></div></div>
-  <div id="box3" style="height:90px;overflow-y:auto;border:1px solid #888"><div style="height:110px">（モーダルの本文。下にスクロールすると欄があります）</div><div class="field"><label for="f3">学科</label><input id="f3"></div></div>
-  <div style="position:relative;isolation:isolate;padding:4px"><div style="position:absolute;inset:0;z-index:-1;background:#f6f8fa;pointer-events:none"></div><div class="field"><label for="f5">郵便番号</label><input id="f5"></div></div>
-  <div class="field" style="position:relative"><label for="f6">市区町村</label><input id="f6"><div style="position:absolute;inset:0;pointer-events:none;background-image:linear-gradient(rgba(255,255,255,.08),transparent)"></div></div>
-  <div id="box8" style="overflow-x:auto;width:100%;border:1px solid #888"><div style="width:2400px;display:flex"><div style="width:1500px">（横に長い表）</div><div class="field"><label for="f8">建物名</label><input id="f8"></div></div></div>
-  <div id="box9" style="height:80px;overflow-y:auto;scroll-behavior:smooth;border:1px solid #888"><div style="height:1500px">（長い規約）</div><div class="field"><label for="f9">携帯電話番号</label><input id="f9"></div></div>
+  <div class="field"><label for="n1">氏名</label><input id="n1" data-expect="山田　太郎"></div>
+  <div class="field"><label for="m1">メールアドレス</label><input id="m1" data-expect="taro@example.com"></div>
+  <div style="filter:drop-shadow(0 2px 4px rgba(0,0,0,.2));background:#fff;padding:4px"><div class="field"><label for="f1">大学名</label><input id="f1" data-expect="架空大学"></div></div>
+  <div style="-webkit-mask-image:linear-gradient(#000 80%,transparent);mask-image:linear-gradient(#000 80%,transparent);height:60px;overflow:auto"><div class="field"><label for="f2">学部</label><input id="f2" data-expect="工学部"></div><div style="height:100px"></div></div>
+  <div id="box3" style="height:90px;overflow-y:auto;border:1px solid #888"><div style="height:110px">（モーダルの本文。下にスクロールすると欄があります）</div><div class="field"><label for="f3">学科</label><input id="f3" data-expect="情報工学科"></div></div>
+  <div style="position:relative;isolation:isolate;padding:4px"><div style="position:absolute;inset:0;z-index:-1;background:#f6f8fa;pointer-events:none"></div><div class="field"><label for="f5">郵便番号</label><input id="f5" data-click data-expect="1600023"></div></div>
+  <div class="field" style="position:relative"><label for="f6">市区町村</label><input id="f6" data-click data-expect="新宿区"><div style="position:absolute;inset:0;pointer-events:none;background-image:linear-gradient(rgba(255,255,255,.08),transparent)"></div></div>
+  <div id="box8" style="overflow-x:auto;width:100%;border:1px solid #888"><div style="width:2400px;display:flex"><div style="width:1500px">（横に長い表）</div><div class="field"><label for="f8">建物名</label><input id="f8" data-click data-expect="ハイツ101"></div></div></div>
+  <div id="box9" style="height:80px;overflow-y:auto;scroll-behavior:smooth;border:1px solid #888"><div style="height:1500px">（長い規約）</div><div class="field"><label for="f9">携帯電話番号</label><input id="f9" data-click data-expect="09012345678"></div></div>
   <div style="height:2000px"></div>
-  <div class="field"><label for="f7">町名・番地</label><input id="f7"></div>
+  <div class="field"><label for="f7">町名・番地</label><input id="f7" data-click data-expect="西新宿1-2-3"></div>
 </form>
+<script src="harness.js"></script>
+<script src="../../src/core.js"></script>
+<script src="../../src/fill.js"></script>
 </body></html>

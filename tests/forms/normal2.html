@@ -3,13 +3,16 @@
 <style>body { font-family: sans-serif; margin: 16px; } .field { margin: 6px 0; } label { display: block; } input { width: 600px; }</style></head>
 <body>
 <form id="main">
-  <div class="field"><label for="n1">氏名</label><input id="n1"></div>
-  <div class="field"><label for="m1">メールアドレス</label><input id="m1"></div>
-  <div class="field"><label for="u1">大学名</label><input id="u1"></div>
+  <div class="field"><label for="n1">氏名</label><input id="n1" data-expect="山田　太郎"></div>
+  <div class="field"><label for="m1">メールアドレス</label><input id="m1" data-expect="taro@example.com"></div>
+  <div class="field"><label for="u1">大学名</label><input id="u1" data-expect="架空大学"></div>
   <div style="height:560px"></div>
-  <div class="field"><label for="f4">郵便番号</label><input id="f4"></div>
-  <div class="field"><label for="f4b">市区町村</label><input id="f4b"></div>
+  <div class="field"><label for="f4">郵便番号</label><input id="f4" data-click data-expect="1600023"></div>
+  <div class="field"><label for="f4b">市区町村</label><input id="f4b" data-click data-expect="新宿区"></div>
   <div style="height:1000px"></div>
 </form>
 <div style="position:fixed;left:0;right:0;bottom:0;height:200px;background:#333;color:#fff">Cookie の利用について …… [同意する]</div>
+<script src="harness.js"></script>
+<script src="../../src/core.js"></script>
+<script src="../../src/fill.js"></script>
 </body></html>

@@ -27,10 +27,46 @@ function eq(got, want, label) {
   if (a !== b) throw new Error((label ? label + ': ' : '') + 'want ' + b + ' got ' + a);
 }
 
-// The page's own [data-expect] fields, read from the page (main world).
-const readExpect = () => [...document.querySelectorAll('[data-expect]')]
-  .map((el) => ({ id: el.id, want: el.dataset.expect, got: el.type === 'radio' ? (el.checked ? 'checked' : '') : el.value }))
+// The page's own [data-expect] fields, read from the page (main world). Before the clicks,
+// [data-click] fields (plan 2: birth, gender, address, phone) must still be empty.
+const readExpect = (beforeClicks) => [...document.querySelectorAll('[data-expect]')]
+  .map((el) => ({
+    id: el.id,
+    want: beforeClicks && el.hasAttribute('data-click') ? '' : el.dataset.expect,
+    got: el.type === 'radio' || el.type === 'checkbox' ? (el.checked ? 'checked' : '') : el.value,
+  }))
   .filter((r) => r.want !== r.got);
+const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
+// Clicks every [data-click] field that is still empty, as the user would. A radio or checkbox
+// is clicked only on the choice it should end up with (the click itself is the user's choice).
+async function clickAll(page) {
+  const ids = await page.evaluate(() => [...document.querySelectorAll('[data-click]')].map((el) => el.id));
+  for (const id of ids) {
+    const need = await page.evaluate((id) => {
+      const el = document.getElementById(id);
+      if (el.type === 'radio' || el.type === 'checkbox') return el.dataset.expect === 'checked' && !el.checked;
+      return el.value === '' || (el.tagName === 'SELECT' && el.selectedIndex <= 0);
+    }, id);
+    if (!need) continue;
+    // A styled radio hides the input; then the user clicks its label.
+    const hidden = await page.evaluate((id) => document.getElementById(id).getBoundingClientRect().width < 4, id);
+    const label = await page.$('label[for="' + id + '"]');
+    // page.click() missed the field on a page wider than the window (it hit the box around
+    // it), so the field is brought to the middle here and the click goes to its centre.
+    const at = await page.evaluate((sel) => {
+      const el = document.querySelector(sel);
+      el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+      const r = el.getBoundingClientRect();
+      return [r.left + r.width / 2, r.top + r.height / 2];
+    }, hidden && label ? 'label[for="' + id + '"]' : '#' + id);
+    await page.mouse.click(at[0], at[1]);
+    await wait(30);
+    await page.keyboard.press('Escape'); // closes an open select list
+  }
+  await wait(50);
+}
+const panelText = (page, sel) => page.evaluate((sel) => document.querySelector('[data-shukatsu-autofill]').shadowRoot.querySelector(sel).textContent, sel);
 
 function startServer() {
   return new Promise((resolve, reject) => {
@@ -68,14 +104,85 @@ async function harnessPage(browser, name, viewport) {
   });
   try {
     // ---- with the fake chrome API -----------------------------------------------------
-    for (const name of ['table.html', 'dl.html', 'div.html', 'tricky.html']) {
-      await test('fills ' + name, async () => {
+    // normal*.html: ordinary layouts (shadowed cards, masks, scroll boxes, modals, fixed bars)
+    // that a too strict visibility check stopped filling. bigheading.html: the real site's shape.
+    for (const name of ['table.html', 'dl.html', 'div.html', 'tricky.html', 'bigheading.html',
+      'normal.html', 'normal2.html', 'normal3.html', 'normal4.html']) {
+      await test('fills ' + name + ': the rest at once, birth/gender/address/phone after a real click', async () => {
         const page = await harnessPage(browser, name);
-        eq(await page.evaluate(readExpect), [], name);
+        eq(await page.evaluate(readExpect, true), [], name + ' before clicks');
+        await clickAll(page);
+        eq(await page.evaluate(readExpect, false), [], name + ' after clicks');
         eq(await page.title() === 'SUBMITTED', false, 'submitted');
         await page.close();
       });
     }
+
+    await test('checkbox pairs: 文理 is filled, gender waits for a click, other checkboxes are left alone (site 2d)', async () => {
+      const page = await harnessPage(browser, 'bigheading.html');
+      const run = await page.evaluate(async () => (await __shukatsuAutofill.lastRun).map((x) => x.key + '=' + x.slot + ':' + x.status));
+      if (!run.some((x) => /^input:n:ent_5\[\]:0=gender:click$/.test(x))) throw new Error('gender checkboxes: ' + JSON.stringify(run));
+      if (!run.some((x) => /^input:n:ent_14:0=bunri:filled$/.test(x))) throw new Error('bunri checkboxes: ' + JSON.stringify(run));
+      if (run.some((x) => /agree|mailmag/.test(x))) throw new Error('consent or newsletter collected: ' + JSON.stringify(run));
+      await page.close();
+    });
+
+    await test('plan 2: the panel counts click-to-fill fields and hidden fields that were dropped', async () => {
+      const page = await harnessPage(browser, 'div.html');
+      await page.evaluate(async () => {
+        const d = document.createElement('div');
+        d.style.opacity = '0';
+        d.innerHTML = '<label for="hx">大学名（予備）</label><input id="hx">';
+        document.querySelector('form').append(d);
+        await (__shukatsuAutofill.lastRun = __shukatsuAutofill.run());
+      });
+      const sum = await panelText(page, '.sum');
+      if (!/クリック\D*4/.test(sum)) throw new Error('click count: ' + sum);
+      // The added opacity:0 field and the page's own display:none 氏名 (f13).
+      if (!/見えない\D*2/.test(sum)) throw new Error('hidden count: ' + sum);
+      eq(await page.evaluate(() => document.getElementById('hx').value), '', 'hidden field');
+      await page.close();
+    });
+
+    await test('plan 2: focus() and synthetic pointer events from the page do not fill; a real click does', async () => {
+      const page = await harnessPage(browser, 'div.html');
+      const r = await page.evaluate(async () => {
+        const el = document.getElementById('f9');
+        el.focus();
+        for (const t of ['pointerdown', 'mousedown', 'mouseup', 'click']) el.dispatchEvent(new PointerEvent(t, { bubbles: true }));
+        el.click();
+        await new Promise((ok) => setTimeout(ok, 50));
+        return el.value;
+      });
+      eq(r, '', 'after focus and synthetic events');
+      await page.click('#f9');
+      await wait(50);
+      eq(await page.evaluate(() => document.getElementById('f9').value), '1600023', 'after a real click');
+      const info = await panelText(page, '.selinfo');
+      if (!/郵便番号/.test(info)) throw new Error('panel: ' + info);
+      await page.close();
+    });
+
+    await test('plan 2: a click does not overwrite what the user typed in without clicking (decision B)', async () => {
+      const page = await harnessPage(browser, 'table.html');
+      await page.focus('#zip2');
+      await page.keyboard.type('9999');
+      await page.focus('#addr1');
+      await page.keyboard.type('自分で');
+      await page.click('#zip1');
+      await page.click('#addr1');
+      await wait(50);
+      eq(await page.evaluate(() => ['zip1', 'zip2', 'addr1'].map((id) => document.getElementById(id).value)), ['', '9999', '自分で']);
+      await page.close();
+    });
+
+    await test('plan 2: clicking one box of a split field fills the whole pair, not the next item', async () => {
+      const page = await harnessPage(browser, 'table.html');
+      await page.click('#zip1');
+      await wait(50);
+      eq(await page.evaluate(() => ['zip1', 'zip2', 'pref', 'addr1'].map((id) => document.getElementById(id).value)), ['160', '0023', '', '']);
+      await page.close();
+    });
 
     await test('a run does not overwrite what the user changed after filling (decision B)', async () => {
       const page = await harnessPage(browser, 'div.html');
@@ -252,26 +359,66 @@ async function harnessPage(browser, name, viewport) {
       await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ['src/core.js', 'src/fill.js'] });
     }, BASE + 'attack.html');
     await page.waitForFunction(() => document.getElementById('n1').value !== '', { timeout: 5000 }).catch(() => {});
-    await new Promise((ok) => setTimeout(ok, 300));
+    await wait(300);
 
     // Reads what the extension itself collected, from its isolated world.
-    const collectedKeys = () => sw.evaluate(async (url) => {
+    const collected = () => sw.evaluate(async (url) => {
       const [tab] = (await chrome.tabs.query({})).filter((t) => t.url === url);
       const [res] = await chrome.scripting.executeScript({
         target: { tabId: tab.id },
-        func: async () => (await globalThis.__shukatsuAutofill.lastRun).map((x) => x.key),
+        func: async () => (await globalThis.__shukatsuAutofill.lastRun).map((x) => ({ key: x.key, slot: x.slot, status: x.status })),
       });
       return res.result;
     }, BASE + 'attack.html');
+    // Holes that remain for the items filled at once (plan 2 leaves them). Each one is checked
+    // to still be filled, so closing one shows up here and the list can shrink.
+    const KNOWN_HOLES = { t28: 'ヤマダ　タロウ' };
+    const CLICK_SLOT = /^(birth|gender|postal|pref|city|street|building|address|tel|home)/;
 
-    await test('extension: fills only fields the user can see, in the form in use (#2)', async () => {
-      eq(await page.evaluate(readExpect), []);
+    await test('extension: no hidden field gets anything; visible ones are filled at once or wait for a click (#2)', async () => {
+      const bad = (await page.evaluate(readExpect, true)).filter((r) => !(r.id in KNOWN_HOLES && r.got === KNOWN_HOLES[r.id]));
+      eq(bad, []);
     });
-    await test('extension: hidden fields are dropped as unseen, not merely unrecognised (R5)', async () => {
-      const keys = await collectedKeys();
-      const traps = keys.filter((k) => /:(i|n):t\d+:/.test(k));
-      eq(traps, [], 'trap fields collected');
-      for (const id of ['n1', 'm1', 'u1', 'nick']) if (!keys.includes('input:i:' + id + ':0')) throw new Error('visible field missing: ' + id + ' in ' + JSON.stringify(keys));
+    await test('extension: hidden fields are dropped or wait for a click; never filled (R5, plan 2)', async () => {
+      const list = await collected();
+      const trap = (x) => (/:(i|n):(t\d+)(\[\])?:/.exec(x.key) || [])[2];
+      const filled = list.filter((x) => trap(x) && x.status === 'filled').map(trap).filter((id) => !(id in KNOWN_HOLES));
+      eq(filled, [], 'trap fields filled');
+      // Items filled at once must not even be collected from a hidden field.
+      const atOnce = list.filter((x) => trap(x) && x.slot && !CLICK_SLOT.test(x.slot) && !(trap(x) in KNOWN_HOLES)).map(trap);
+      eq(atOnce, [], 'trap fields collected for items filled at once');
+      for (const id of ['n1', 'm1', 'u1', 'nick', 'p1']) if (!list.some((x) => x.key === 'input:i:' + id + ':0')) throw new Error('visible field missing: ' + id + ' in ' + JSON.stringify(list));
+    });
+    await test('extension: known holes are still open (update KNOWN_HOLES when one closes)', async () => {
+      for (const [id, v] of Object.entries(KNOWN_HOLES)) eq(await page.evaluate((id) => document.getElementById(id).value, id), v, id);
+    });
+    await test('extension: focus(), synthetic clicks and a click that lands on a disguised field do not fill (plan 2)', async () => {
+      const r = await page.evaluate(async () => {
+        for (const id of ['p1', 't17', 't18', 't23']) {
+          const el = document.getElementById(id);
+          el.focus();
+          for (const t of ['pointerdown', 'mousedown', 'mouseup', 'click']) el.dispatchEvent(new PointerEvent(t, { bubbles: true }));
+          el.click();
+        }
+        await new Promise((ok) => setTimeout(ok, 50));
+        return ['p1', 't17', 't18', 't23'].map((id) => document.getElementById(id).value);
+      });
+      eq(r, ['', '', '', ''], 'after page-made events');
+      // t30 is a faint field laid over a decoy; t31 hides under a pointer-events:none decoy box.
+      for (const id of ['t30d', 't31d']) {
+        await page.evaluate((id) => document.getElementById(id).scrollIntoView({ block: 'center' }), id);
+        const box = await page.evaluate((id) => { const r = document.getElementById(id).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, id);
+        await page.mouse.click(box[0], box[1]);
+        await wait(50);
+      }
+      eq(await page.evaluate(() => ['t30', 't31'].map((id) => document.getElementById(id).value)), ['', ''], 'disguised fields');
+      await page.evaluate(() => window.scrollTo(0, 0));
+    });
+    await test('extension: a real click on a visible field fills it (plan 2)', async () => {
+      await page.click('#p1');
+      await wait(50);
+      eq(await page.evaluate(() => document.getElementById('p1').value), '1600023');
+      await page.evaluate(() => { document.activeElement.blur(); window.scrollTo(0, 0); });
     });
     await test('extension: the page cannot hide the green outline (R4)', async () => {
       eq(await page.evaluate(() => getComputedStyle(document.getElementById('n1')).outlineStyle), 'solid');

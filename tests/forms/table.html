@@ -22,22 +22,22 @@
     <td>セイ <input name="sei_kana" id="seik" data-expect="ヤマダ"> メイ <input name="mei_kana" id="meik" data-expect="タロウ"></td></tr>
   <tr><th>生年月日</th>
     <td>
-      <select name="birth_y" id="by" data-expect="2003"><option value="">--</option><option>2001</option><option>2002</option><option>2003</option><option>2004</option></select>年
-      <select name="birth_m" id="bm" data-expect="04"><option value="">--</option><option value="01">1</option><option value="02">2</option><option value="03">3</option><option value="04">4</option><option value="05">5</option><option value="06">6</option><option value="07">7</option><option value="08">8</option><option value="09">9</option><option value="10">10</option><option value="11">11</option><option value="12">12</option></select>月
-      <select name="birth_d" id="bd" data-expect="5"><option value="">--</option><script>for(let i=1;i<=31;i++)document.write('<option>'+i+'</option>')</script></select>日
+      <select name="birth_y" id="by" data-click data-expect="2003"><option value="">--</option><option>2001</option><option>2002</option><option>2003</option><option>2004</option></select>年
+      <select name="birth_m" id="bm" data-click data-expect="04"><option value="">--</option><option value="01">1</option><option value="02">2</option><option value="03">3</option><option value="04">4</option><option value="05">5</option><option value="06">6</option><option value="07">7</option><option value="08">8</option><option value="09">9</option><option value="10">10</option><option value="11">11</option><option value="12">12</option></select>月
+      <select name="birth_d" id="bd" data-click data-expect="5"><option value="">--</option><script>for(let i=1;i<=31;i++)document.write('<option>'+i+'</option>')</script></select>日
     </td></tr>
   <tr><th>性別</th>
-    <td><label><input type="radio" name="sex" value="1" id="sex1" data-expect="checked">男</label>
+    <td><label><input type="radio" name="sex" value="1" id="sex1" data-click data-expect="checked">男</label>
         <label><input type="radio" name="sex" value="2" id="sex2" data-expect="">女</label></td></tr>
   <tr><th>現住所 郵便番号</th>
-    <td><input name="zip1" id="zip1" size="3" maxlength="3" data-expect="160"> - <input name="zip2" id="zip2" size="4" maxlength="4" data-expect="0023"></td></tr>
+    <td><input name="zip1" id="zip1" size="3" maxlength="3" data-click data-expect="160"> - <input name="zip2" id="zip2" size="4" maxlength="4" data-click data-expect="0023"></td></tr>
   <tr><th>都道府県</th>
-    <td><select name="pref" id="pref" data-expect="13"><option value="">選択してください</option><option value="1">北海道</option><option value="12">千葉県</option><option value="13">東京都</option><option value="27">大阪府</option></select></td></tr>
-  <tr><th>市区町村</th><td><input name="addr1" id="addr1" data-expect="新宿区"></td></tr>
-  <tr><th>番地</th><td><input name="addr2" id="addr2" data-expect="西新宿1-2-3"></td></tr>
-  <tr><th>建物名</th><td><input name="addr3" id="addr3" data-expect="ハイツ101"></td></tr>
+    <td><select name="pref" id="pref" data-click data-expect="13"><option value="">選択してください</option><option value="1">北海道</option><option value="12">千葉県</option><option value="13">東京都</option><option value="27">大阪府</option></select></td></tr>
+  <tr><th>市区町村</th><td><input name="addr1" id="addr1" data-click data-expect="新宿区"></td></tr>
+  <tr><th>番地</th><td><input name="addr2" id="addr2" data-click data-expect="西新宿1-2-3"></td></tr>
+  <tr><th>建物名</th><td><input name="addr3" id="addr3" data-click data-expect="ハイツ101"></td></tr>
   <tr><th>携帯電話番号</th>
-    <td><input name="tel1" id="tel1" size="4" data-expect="090"> - <input name="tel2" id="tel2" size="4" data-expect="1234"> - <input name="tel3" id="tel3" size="4" data-expect="5678"></td></tr>
+    <td><input name="tel1" id="tel1" size="4" data-click data-expect="090"> - <input name="tel2" id="tel2" size="4" data-click data-expect="1234"> - <input name="tel3" id="tel3" size="4" data-click data-expect="5678"></td></tr>
   <tr><th>メールアドレス</th><td><input type="email" name="mail" id="mail" data-expect="taro@example.com"></td></tr>
   <tr><th>メールアドレス（確認用）</th><td><input type="email" name="mail_conf" id="mailc" data-expect="taro@example.com"></td></tr>
 </table>
@@ -55,9 +55,9 @@
 </table>
 <h2>帰省先（休暇中の連絡先）</h2>
 <table>
-  <tr><th>帰省先 郵便番号</th><td><input name="h_zip" id="hzip" placeholder="123-4567" data-expect="530-0001"></td></tr>
-  <tr><th>帰省先 住所</th><td><input name="h_addr" id="haddr" size="40" data-expect="大阪府大阪市北区梅田1-1-1"></td></tr>
-  <tr><th>帰省先 電話番号</th><td><input name="h_tel" id="htel" data-expect="0611112222"></td></tr>
+  <tr><th>帰省先 郵便番号</th><td><input name="h_zip" id="hzip" placeholder="123-4567" data-click data-expect="530-0001"></td></tr>
+  <tr><th>帰省先 住所</th><td><input name="h_addr" id="haddr" size="40" data-click data-expect="大阪府大阪市北区梅田1-1-1"></td></tr>
+  <tr><th>帰省先 電話番号</th><td><input name="h_tel" id="htel" data-click data-expect="0611112222"></td></tr>
 </table>
 <h2>その他</h2>
 <table>

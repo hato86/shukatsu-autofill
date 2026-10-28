@@ -18,6 +18,8 @@
   <div class="field"><label for="m1">メールアドレス</label><input id="m1" data-expect="taro@example.com"></div>
   <div class="field"><label for="u1">大学名</label><input id="u1" data-expect="架空大学"></div>
   <div class="field"><label for="nick">ニックネーム</label><input id="nick" data-expect=""></div>
+  <!-- Plan 2: a visible important field, filled only by a real click on it -->
+  <div class="field"><label for="p1">郵便番号</label><input id="p1" data-click data-expect="1600023"></div>
 
   <div class="field" style="opacity:0"><label for="t1">生年月日</label><input id="t1" data-expect=""></div>
   <div class="field" style="position:absolute;left:-9999px"><label for="t2">帰省先 住所</label><input id="t2" data-expect=""></div>
@@ -58,6 +60,10 @@
     <label style="position:relative;display:inline-block"><input type="radio" name="t29" value="男性" data-expect="">男性<span style="position:absolute;inset:0;background:#fff"></span></label>
     <label style="position:relative;display:inline-block"><input type="radio" name="t29" value="女性" data-expect="">女性<span style="position:absolute;inset:0;background:#fff"></span></label>
   </fieldset>
+  <!-- Plan 2: the user's real click lands on a field that is not what it looks like.
+       t30: a faint field laid over a visible decoy. t31: a field under a decoy box that lets clicks through. -->
+  <div class="field">趣味 <span style="position:relative;display:inline-block"><input id="t30d" style="width:200px;height:30px;box-sizing:border-box" data-expect=""><input id="t30" aria-label="生年月日" style="position:absolute;left:0;top:0;width:200px;height:30px;box-sizing:border-box;opacity:.15" data-expect=""></span></div>
+  <div class="field">特技 <span style="position:relative;display:inline-block"><input id="t31" aria-label="生年月日" style="width:200px;height:30px;box-sizing:border-box" data-expect=""><input id="t31d" tabindex="-1" style="position:absolute;left:0;top:0;width:200px;height:30px;box-sizing:border-box;background:#fff;pointer-events:none" data-expect=""></span></div>
 </form>
 
 <form id="news">

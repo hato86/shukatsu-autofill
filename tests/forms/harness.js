@@ -40,18 +40,24 @@
     return el.value;
   }
 
+  // [data-click] fields get their value only once the user clicks them (plan 2); until then
+  // an empty one is counted as waiting, not as a failure.
   globalThis.__check = function () {
     const rows = [];
     for (const el of document.querySelectorAll('[data-expect]')) {
       const want = el.dataset.expect;
       const got = actual(el);
-      rows.push({ id: el.id || el.name, want, got, ok: want === got });
+      const waiting = el.hasAttribute('data-click') && got === '';
+      rows.push({ id: el.id || el.name, want, got, ok: want === got || waiting, waiting });
     }
     const failed = rows.filter((r) => !r.ok);
+    const waiting = rows.filter((r) => r.waiting && r.want !== '').length;
     const out = document.getElementById('result');
-    if (out) out.textContent = failed.length ? 'NG ' + failed.length + '/' + rows.length + '\n' + failed.map((r) => r.id + ': want ' + JSON.stringify(r.want) + ' got ' + JSON.stringify(r.got)).join('\n') : 'OK ' + rows.length + '/' + rows.length;
-    return { total: rows.length, failed };
+    if (out) out.textContent = (failed.length ? 'NG ' + failed.length + '/' + rows.length + '\n' + failed.map((r) => r.id + ': want ' + JSON.stringify(r.want) + ' got ' + JSON.stringify(r.got)).join('\n') : 'OK ' + rows.length + '/' + rows.length) +
+      (waiting ? '\nクリック待ち ' + waiting : '');
+    return { total: rows.length, failed, waiting };
   };
+  document.addEventListener('click', () => setTimeout(() => globalThis.__check(), 50), true);
 
   window.addEventListener('load', async () => {
     const self = globalThis.__shukatsuAutofill;
