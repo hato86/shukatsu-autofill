@@ -1,0 +1,57 @@
+// Test harness for the form pages. Loaded before core.js and fill.js.
+// Stands in for chrome.storage with a fake profile, then compares every [data-expect]
+// field after the fill. Results: window.__check() and the #result element.
+(function () {
+  'use strict';
+  const PROFILE = {
+    lastName: '山田', firstName: '太郎', lastNameKana: 'ヤマダ', firstNameKana: 'タロウ',
+    lastNameRoma: 'Yamada', firstNameRoma: 'Taro', birth: '2003-04-05', gender: '男性',
+    email: 'taro@example.com', email2: 'taro.m@example.jp', telMobile: '090-1234-5678', telHome: '03-1234-5678',
+    postal: '160-0023', pref: '東京都', city: '新宿区', street: '西新宿1-2-3', building: 'ハイツ101',
+    addressKana: 'トウキョウトシンジュククニシシンジュク',
+    university: '架空大学', faculty: '工学部', department: '情報工学科', bunri: '理系', grad: '2027-03',
+    homePostal: '530-0001', homePref: '大阪府', homeCity: '大阪市北区', homeStreet: '梅田1-1-1', homeTel: '06-1111-2222',
+  };
+  const store = { profile: PROFILE, sites: JSON.parse(document.currentScript.dataset.sites || '{}') };
+  globalThis.chrome = {
+    storage: {
+      local: {
+        get: async (keys) => {
+          const out = {};
+          for (const k of [].concat(keys)) if (k in store) out[k] = JSON.parse(JSON.stringify(store[k]));
+          return out;
+        },
+        set: async (obj) => { Object.assign(store, JSON.parse(JSON.stringify(obj))); },
+      },
+    },
+    // Used only by the popup preview.
+    commands: { getAll: async () => [{ name: 'fill-form', shortcut: 'Alt+Shift+J' }] },
+    tabs: { query: async () => [{ id: 1 }] },
+    scripting: { executeScript: async () => { globalThis.__injected = (globalThis.__injected || 0) + 1; } },
+  };
+  globalThis.__store = store;
+
+  function actual(el) {
+    if (el.type === 'radio' || el.type === 'checkbox') return el.checked ? 'checked' : '';
+    return el.value;
+  }
+
+  globalThis.__check = function () {
+    const rows = [];
+    for (const el of document.querySelectorAll('[data-expect]')) {
+      const want = el.dataset.expect;
+      const got = actual(el);
+      rows.push({ id: el.id || el.name, want, got, ok: want === got });
+    }
+    const failed = rows.filter((r) => !r.ok);
+    const out = document.getElementById('result');
+    if (out) out.textContent = failed.length ? 'NG ' + failed.length + '/' + rows.length + '\n' + failed.map((r) => r.id + ': want ' + JSON.stringify(r.want) + ' got ' + JSON.stringify(r.got)).join('\n') : 'OK ' + rows.length + '/' + rows.length;
+    return { total: rows.length, failed };
+  };
+
+  window.addEventListener('load', async () => {
+    const self = globalThis.__shukatsuAutofill;
+    if (self) await self.lastRun;
+    globalThis.__check();
+  });
+})();

@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "就活オートフィル",
+  "version": "0.1.0",
+  "description": "登録したプロフィールを、就活サイトの入力フォームに入れます。送信はしません。",
+  "permissions": ["storage", "activeTab", "scripting"],
+  "action": {
+    "default_title": "就活オートフィル",
+    "default_popup": "popup/popup.html"
+  },
+  "background": {
+    "service_worker": "src/background.js"
+  },
+  "commands": {
+    "fill-form": {
+      "suggested_key": { "default": "Alt+Shift+J" },
+      "description": "このページのフォームに入力する"
+    }
+  }
+}

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>就活オートフィル</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="top">
+    <div class="actions">
+      <button type="button" id="fill" class="primary">入力</button>
+      <p class="hint">開いているページのフォームに入れます。送信はしません。<span id="shortcut-line">ショートカット: <kbd id="shortcut"></kbd></span></p>
+    </div>
+    <p id="status" role="status" class="status"></p>
+  </header>
+
+  <form id="profile" autocomplete="off">
+    <!-- Sections and inputs are generated from AutofillCore.PROFILE_FIELDS -->
+  </form>
+
+  <footer class="bottom">
+    <button type="submit" form="profile" id="save">保存</button>
+    <p class="hint">この端末のブラウザにだけ保存します。外には送りません。</p>
+  </footer>
+
+  <script src="../src/core.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

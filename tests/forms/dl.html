@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>テスト: dl とプルダウンのフォーム（リクナビ風）</title>
+<style>
+  body { font-family: sans-serif; margin: 16px; }
+  dt { font-weight: bold; margin-top: 10px; }
+  .note { font-size: 11px; color: #666; }
+  #result { white-space: pre; background: #ffe; padding: 8px; }
+</style>
+</head>
+<body>
+<h1>プロフィール登録</h1>
+<form onsubmit="document.title='SUBMITTED';return false;">
+<dl>
+  <dt>氏名 <span class="note">姓と名の間は全角スペース</span></dt>
+  <dd><input name="fullname" id="fullname" data-expect="山田　太郎"></dd>
+  <dt>ふりがな</dt>
+  <dd><input name="kana" id="kana" data-expect="やまだ　たろう"></dd>
+  <dt>氏名（ローマ字）</dt>
+  <dd><input name="roman" id="roman" placeholder="TARO YAMADA" data-expect="YAMADA TARO"></dd>
+  <dt>生年月日</dt>
+  <dd><input name="birthday" id="birthday" placeholder="19990101" data-expect="20030405"></dd>
+  <dt>性別</dt>
+  <dd><select name="gender" id="gender" data-expect="m"><option value="">選択</option><option value="m">男性</option><option value="f">女性</option></select></dd>
+  <dt>郵便番号</dt>
+  <dd><input name="zipcode" id="zipcode" placeholder="123-4567" data-expect="160-0023"></dd>
+  <dt>都道府県</dt>
+  <dd><select name="todofuken" id="todofuken" data-expect="東京"><option value="">選択</option><option>北海道</option><option>東京</option><option>大阪</option></select></dd>
+  <dt>住所（市区町村以下）</dt>
+  <dd><input name="address" id="address" data-expect="新宿区西新宿1-2-3 ハイツ101"></dd>
+  <dt>住所（フリガナ）</dt>
+  <dd><input name="address_kana" id="addresskana" data-expect="トウキョウトシンジュククニシシンジュク"></dd>
+  <dt>電話番号 <span class="note">ハイフンなしで入力</span></dt>
+  <dd><input type="tel" name="phone" id="phone" data-expect="09012345678"></dd>
+  <dt>自宅電話番号</dt>
+  <dd><input type="tel" name="phone_home" id="phonehome" data-expect="0312345678"></dd>
+  <dt>携帯メールアドレス</dt>
+  <dd><input type="email" name="mobile_mail" id="mobilemail" data-expect="taro.m@example.jp"></dd>
+  <dt>大学名</dt>
+  <dd><input name="univ" id="univ" data-expect="架空大学"></dd>
+  <dt>学部・学科</dt>
+  <dd><input name="dept" id="dept" data-expect="工学部 情報工学科"></dd>
+  <dt>卒業予定年月</dt>
+  <dd><input type="month" name="grad" id="grad" data-expect="2027-03"></dd>
+  <dt>検索</dt>
+  <dd><input type="search" name="q" id="q" data-expect=""></dd>
+</dl>
+<button type="submit">登録</button>
+</form>
+<pre id="result">running</pre>
+<script src="harness.js"></script>
+<script src="../../src/core.js"></script>
+<script src="../../src/fill.js"></script>
+</body>
+</html>

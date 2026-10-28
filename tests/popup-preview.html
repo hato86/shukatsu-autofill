@@ -1,0 +1,12 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>popup preview</title>
+<script>
+  // Dev only: shows popup/popup.html over HTTP with the fake chrome API from the test harness.
+  fetch('/popup/popup.html').then((r) => r.text()).then((html) => {
+    const shim = '<base href="/popup/"><script src="/tests/forms/harness.js"><\/script>';
+    document.open();
+    document.write(html.replace('<head>', '<head>' + shim));
+    document.close();
+  });
+</script>

@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>テスト: div と label のフォーム（企業マイページ風）</title>
+<style>
+  body { font-family: sans-serif; margin: 16px; max-width: 520px; }
+  .field { margin: 10px 0; }
+  .field > label, .field > .label { display: block; font-weight: bold; }
+  .inline { display: flex; gap: 6px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  #result { white-space: pre; background: #ffe; padding: 8px; }
+</style>
+</head>
+<body>
+<h1>会員登録</h1>
+<input type="search" placeholder="サイト内検索" id="sitesearch" data-expect="">
+<form onsubmit="document.title='SUBMITTED';return false;">
+  <div class="field">
+    <div class="label">お名前</div>
+    <div class="inline">
+      <input id="f1" placeholder="姓" data-expect="山田">
+      <input id="f2" placeholder="名" data-expect="太郎">
+    </div>
+  </div>
+  <div class="field">
+    <div class="label">お名前（カナ）</div>
+    <div class="inline">
+      <input id="f3" placeholder="セイ" data-expect="ヤマダ">
+      <input id="f4" placeholder="メイ" data-expect="タロウ">
+    </div>
+  </div>
+  <div class="field">
+    <label for="f5">生年月日</label>
+    <input type="date" id="f5" data-expect="2003-04-05">
+  </div>
+  <fieldset class="field">
+    <legend>性別</legend>
+    <input type="radio" name="g" id="gm" value="male" class="sr" data-expect="checked"><label for="gm">男性</label>
+    <input type="radio" name="g" id="gf" value="female" class="sr" data-expect=""><label for="gf">女性</label>
+  </fieldset>
+  <div class="field">
+    <label for="f6">メールアドレス</label>
+    <input id="f6" autocomplete="email" data-expect="taro@example.com">
+  </div>
+  <div class="field">
+    <label for="f7">連絡用アドレス</label>
+    <input id="f7" data-expect="">
+  </div>
+  <div class="field">
+    <label for="f8">電話番号</label>
+    <input id="f8" placeholder="090-0000-0000" data-expect="090-1234-5678">
+  </div>
+  <div class="field">
+    <label for="f9">郵便番号</label>
+    <input id="f9" autocomplete="postal-code" data-expect="1600023">
+  </div>
+  <div class="field">
+    <label for="f10">ニックネーム</label>
+    <input id="f10" data-expect="">
+  </div>
+  <div class="field">
+    <label for="f11">大学</label>
+    <input id="f11" value="入力済みの大学" data-expect="入力済みの大学">
+  </div>
+  <div class="field">
+    <label for="f12">学部</label>
+    <input id="f12" disabled data-expect="">
+  </div>
+  <div class="field" style="display:none">
+    <label for="f13">氏名（隠し）</label>
+    <input id="f13" data-expect="">
+  </div>
+  <button type="submit">登録する</button>
+</form>
+<pre id="result">running</pre>
+<script src="harness.js"></script>
+<script src="../../src/core.js"></script>
+<script src="../../src/fill.js"></script>
+</body>
+</html>
