@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>テスト: よくある言い方と書式</title>
+<style>
+  body { font-family: sans-serif; margin: 16px; }
+  th { text-align: left; background: #eef; padding: 6px; white-space: nowrap; }
+  td { padding: 6px; }
+  #result { white-space: pre; background: #ffe; padding: 8px; }
+</style>
+</head>
+<body>
+<!-- Wordings and formats common on Japanese forms: 苗字, 和暦 year options, numbered
+     prefecture options, a postal box with maxlength 7 but a hyphenated example and an
+     onkeyup address lookup, a +81 phone, a 全角 street, 方書, and a school category select. -->
+<h1>エントリー</h1>
+<form onsubmit="document.title='SUBMITTED';return false;">
+<table>
+  <tr><th>苗字</th><td><input id="myoji" data-expect="山田"></td></tr>
+  <tr><th>名前</th><td><input id="namae" data-expect="太郎"></td></tr>
+  <tr><th>生年月日</th>
+    <td><select id="by" data-click data-expect="H15"><option value="">--</option><option value="S63">昭和63年</option><option value="H14">平成14年</option><option value="H15">平成15年</option><option value="H16">平成16年</option></select>年
+        <select id="bm" data-click data-expect="4"><option value="">--</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option><option>11</option><option>12</option></select>月
+        <select id="bd" data-click data-expect="5"><option value="">--</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option><option>10</option><option>11</option><option>12</option><option>13</option><option>14</option><option>15</option><option>16</option><option>17</option><option>18</option><option>19</option><option>20</option><option>21</option><option>22</option><option>23</option><option>24</option><option>25</option><option>26</option><option>27</option><option>28</option><option>29</option><option>30</option><option>31</option></select>日</td></tr>
+  <tr><th>郵便番号</th><td><input id="zip" maxlength="7" placeholder="123-4567" onkeyup="window.__keyup = (window.__keyup || 0) + 1" data-click data-expect="1600023"></td></tr>
+  <tr><th>都道府県</th><td><select id="pref" data-click data-expect="13"><option value="">選択してください</option><option value="1">01 北海道</option><option value="13">13 東京都</option><option value="26">26 京都府</option></select></td></tr>
+  <tr><th>市区町村</th><td><input id="city" data-click data-expect="新宿区"></td></tr>
+  <tr><th>番地（全角で入力）</th><td><input id="street" data-click data-expect="西新宿１－２－３"></td></tr>
+  <tr><th>方書</th><td><input id="bldg" data-click data-expect="ハイツ101"></td></tr>
+  <tr><th>ケータイ番号</th><td><input id="tel" placeholder="+81-90-1234-5678" data-click data-expect="+81-90-1234-5678"></td></tr>
+  <tr><th>メールアドレス</th><td><input id="mail" data-expect="taro@example.com"></td></tr>
+  <tr><th>学校区分</th><td><select id="kind" data-expect=""><option value="">選択</option><option>大学</option><option>大学院</option><option>短期大学</option></select></td></tr>
+  <tr><th>学校名</th><td><input id="univ" data-expect="架空大学"></td></tr>
+</table>
+<p><button type="submit">確認画面へ</button></p>
+</form>
+<pre id="result">running</pre>
+<script src="harness.js"></script>
+<script src="../../src/core.js"></script>
+<script src="../../src/fill.js"></script>
+</body>
+</html>

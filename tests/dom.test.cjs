@@ -149,7 +149,7 @@ async function harnessPage(browser, name, viewport) {
     // ---- with the fake chrome API -----------------------------------------------------
     // normal*.html: ordinary layouts (shadowed cards, masks, scroll boxes, modals, fixed bars)
     // that a too strict visibility check stopped filling. bigheading.html: the real site's shape.
-    for (const name of ['table.html', 'dl.html', 'div.html', 'tricky.html', 'bigheading.html',
+    for (const name of ['table.html', 'dl.html', 'div.html', 'tricky.html', 'bigheading.html', 'variants.html',
       'normal.html', 'normal2.html', 'normal3.html', 'normal4.html']) {
       await test('fills ' + name + ': the rest at once, birth/gender/address/phone after a real click', async () => {
         const page = await harnessPage(browser, name);
@@ -160,6 +160,16 @@ async function harnessPage(browser, name, viewport) {
         await page.close();
       });
     }
+
+    await test('variants: a postal lookup that listens to keyup is told about the value', async () => {
+      const page = await harnessPage(browser, 'variants.html');
+      await page.click('#zip');
+      await wait(150);
+      await confirm(page);
+      const r = await page.evaluate(() => [document.getElementById('zip').value, window.__keyup || 0]);
+      if (r[0] !== '1600023' || !(r[1] >= 1)) throw new Error(JSON.stringify(r));
+      await page.close();
+    });
 
     await test('checkbox pairs: 文理 is filled, gender is left for the user to choose, other checkboxes are left alone (site 2d)', async () => {
       const page = await harnessPage(browser, 'bigheading.html');

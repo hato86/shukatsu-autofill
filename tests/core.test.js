@@ -213,6 +213,31 @@ test('needsClick covers birth, gender, address, phone and the home address', () 
   for (const s of Object.keys(C.SLOTS)) assert.equal(typeof C.needsClick(s), 'boolean');
 });
 
+// Common wordings found on Japanese sign-up forms.
+test('more heading wordings: 苗字, ケータイ, スマホ, 方書, 号室; category selects are left alone', () => {
+  assert.deepEqual(C.classify({ row: '苗字' }), { base: 'name', part: 'lastName' });
+  assert.equal(base({ row: 'ケータイ番号' }), 'telMobile');
+  assert.equal(base({ row: 'スマートフォン番号' }), 'telMobile');
+  assert.equal(base({ row: '方書' }), 'building');
+  assert.equal(base({ row: '号室' }), 'building');
+  assert.equal(base({ row: 'ビル名' }), 'building');
+  assert.equal(base({ row: '学校区分' }), null);
+  assert.equal(base({ row: '学校種別', options: '大学 大学院 短期大学' }), null);
+});
+test('refineNames: "名前" right after a 姓 box is the given name (苗字 / 名前 on two rows)', () => {
+  assert.deepEqual(C.refineNames(['lastName', 'fullName', 'email']), ['lastName', 'firstName', 'email']);
+  assert.deepEqual(C.refineNames(['lastNameKana', 'fullNameKana']), ['lastNameKana', 'firstNameKana']);
+  assert.deepEqual(C.refineNames(['homeTel', 'fullName']), ['homeTel', 'fullName']);
+  assert.deepEqual(C.refineNames(['fullName', 'lastName']), ['fullName', 'lastName']);
+  assert.deepEqual(C.refineNames(['lastName', null, 'fullName']), ['lastName', null, 'fullName']);
+});
+test('yearsIn reads western and era years', () => {
+  assert.deepEqual(C.yearsIn('平成15年'), [2003]);
+  assert.deepEqual(C.yearsIn('2003'), [2003]);
+  assert.deepEqual(C.yearsIn('12月'), []);
+  assert.deepEqual(C.yearsIn('S63'), [1988]);
+});
+
 // --- assignSlots: split boxes --------------------------------------------------------
 test('split name by order', () => {
   assert.deepEqual(C.assignSlots([{ base: 'name', group: 1 }, { base: 'name', group: 1 }]), ['lastName', 'firstName']);
@@ -333,6 +358,32 @@ test('sanitizeSites drops unknown slots and caps sizes', () => {
 });
 test('every profile key and part slot has a label', () => {
   for (const k of C.PROFILE_KEYS) assert.ok(C.SLOTS[k], k);
+});
+
+test('year options in the Japanese era (和暦) and prefecture options with numbers', () => {
+  assert.equal(C.matchOption(opts(['選択', '平成14年', '平成15年', '平成16年']), 'birthYear', '2003'), 2);
+  assert.equal(C.matchOption(opts(['選択', 'H14', 'H15']), 'birthYear', '2003'), 2);
+  assert.equal(C.matchOption(opts(['選択', '平成15年(2003年)', '平成16年(2004年)']), 'birthYear', '2003'), 1);
+  assert.equal(C.matchOption(opts(['選択', '令和元年', '令和2年']), 'gradYear', '2019'), 1);
+  assert.equal(C.matchOption(opts(['選択', '昭和64年／平成元年', '平成2年']), 'birthYear', '1989'), 1);
+  assert.equal(C.matchOption(opts(['選択', '13 東京都', '26 京都府']), 'pref', '京都府'), 2);
+  assert.equal(C.matchOption(opts(['選択', '13：東京都', '26：京都府']), 'pref', '東京都'), 1);
+  assert.equal(C.matchOption(opts(['選択', '東京都', '京都府']), 'homePref', '京都府'), 2);
+});
+test('+81 phone numbers, 全角 addresses, and hyphens dropped to fit maxlength', () => {
+  assert.equal(val('telMobile', { placeholder: '+81-90-1234-5678' }), '+81-90-1234-5678');
+  assert.equal(val('telMobile', { placeholder: '+819012345678' }), '+819012345678');
+  assert.equal(val('telHome', { text: '国際電話番号（+81から）' }), '+81312345678');
+  assert.equal(val('street', { text: '番地（全角で入力）' }), '西新宿１－２－３');
+  assert.equal(val('cityRest', { text: '市区町村以下 全角' }), '新宿区西新宿１－２－３　ハイツ１０１');
+  assert.equal(val('street', { text: '番地（半角英数字は全角で）' }), '西新宿１－２－３');
+  assert.equal(val('street', { text: '番地' }), '西新宿1-2-3');
+  assert.equal(C.fitLength('postal', '160-0023', 7), '1600023');
+  assert.equal(C.fitLength('telMobile', '090-1234-5678', 11), '09012345678');
+  assert.equal(C.fitLength('telMobile', '090-1234-5678', 10), null);
+  assert.equal(C.fitLength('street', '西新宿1-2-3', 5), null);
+  assert.equal(C.fitLength('email', 'taro@example.com', 0), 'taro@example.com');
+  assert.equal(C.fitLength('street', '西新宿1-2-3', 20), '西新宿1-2-3');
 });
 
 console.log(passed + ' passed, ' + failures.length + ' failed');

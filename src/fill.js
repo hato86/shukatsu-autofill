@@ -344,7 +344,9 @@
   }
 
   function optionRange(sel) {
-    const nums = [...sel.options].map((o) => Number(String(o.value || o.text).normalize('NFKC').replace(/\D/g, ''))).filter((n) => String(n) !== 'NaN' && n > 0);
+    // An era year ("平成15年") counts as its western year, so the list reads as years, not days.
+    const num = (o) => C.yearsIn(o.text)[0] || Number(String(o.value || o.text).normalize('NFKC').replace(/\D/g, ''));
+    const nums = [...sel.options].map(num).filter((n) => String(n) !== 'NaN' && n > 0);
     // Only meaningful when most options are numbers (year/month/day lists).
     if (nums.length < 3 || nums.length < sel.options.length - 2) return null;
     return { min: Math.min(...nums), max: Math.max(...nums) };
@@ -442,7 +444,7 @@
     fields = fields.filter((_, i) => keep[i]);
     classified = classified.filter((_, i) => keep[i]).map((r, i) => (r ? { base: r.base, part: r.part, group: fields[i].group } : null));
 
-    const slots = C.refineAddress(C.assignSlots(classified));
+    const slots = C.refineNames(C.refineAddress(C.assignSlots(classified)));
     const runs = C.runIds(classified);
     const keys = C.fieldKeys(fields.map((f) => ({
       tag: f.tag, name: f.els[0].name, id: f.els[0].id, path: location.pathname,
@@ -464,8 +466,10 @@
     };
   }
 
+  // keyup too: postal code lookups such as AjaxZip3 are often wired to onkeyup.
   function fire(el) {
     el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
     el.dispatchEvent(new FocusEvent('blur'));
     el.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
@@ -514,8 +518,10 @@
       fire(f.els[i]);
     } else {
       // Decision C: a value that does not fit is not cut short; the field is left for the user.
-      if (el.maxLength > 0 && value.length > el.maxLength) return 'toolong';
-      setNativeValue(el, value);
+      // A postal code or phone number may drop its hyphens to fit.
+      const fit = C.fitLength(f.slot, value, el.maxLength);
+      if (fit == null) return 'toolong';
+      setNativeValue(el, fit);
       fire(el);
     }
     state.filled.set(el, current(f));

@@ -130,7 +130,8 @@
 
   // Not the user's own data, or not personal data at all.
   // "user" alone is not here: frameworks name fields user[email], user[last_name].
-  const SKIP = /fax|ファックス|ファクス|パスワード|password|captcha|検索|search|クーポン|coupon|ニックネーム|nickname|username|user ?id|login|ログイン/;
+  // A school "category" (大学 / 大学院 / 短大) is not the school's name.
+  const SKIP = /fax|ファックス|ファクス|パスワード|password|captcha|検索|search|クーポン|coupon|ニックネーム|nickname|username|user ?id|login|ログイン|学校(区分|種別|の種類)|学歴区分/;
   // Other people (guardian, emergency contact...), other schools and wishes look like the user's
   // fields word for word; filling them with the user's data is wrong, so they are left alone.
   const OTHER_PERSON = /保護者|父|母|家族|親族|配偶者|緊急|保証人|推薦者|紹介者|指導教員|勤務先|会社|前職|高校|高等学校|中学|小学|大学院|出身(地|県|都道府県|高校)|希望|本籍|parent|guardian|emergency|father|mother|company|employer|highschool|high school|graduate school/;
@@ -150,7 +151,7 @@
     if (has(/郵便|〒|zip|postal|post ?code|postcode|yubin/, t)) return r(home ? 'homePostal' : 'postal');
     if (has(/(住所|address|addr|jusho).*(カナ|かな|ガナ|がな|kana|furigana)|(カナ|かな|ガナ|がな|kana|furigana).*(住所|address|addr|jusho)/, t)) return r('addressKana');
     // Combined headings first, so "市区町村・番地" keeps both parts.
-    const CITY = '市区町村|市区郡|市町村', STREET = '番地|町名|町域|丁目', BLDG = '建物|マンション|アパート|部屋';
+    const CITY = '市区町村|市区郡|市町村', STREET = '番地|町名|町域|丁目', BLDG = '建物|マンション|アパート|部屋|方書|ビル|号室';
     if (has(new RegExp('(' + CITY + '|市).{0,2}(以下|以降|から)'), t)) return r(H('cityRest'));
     if (has(new RegExp('(' + CITY + ').*(' + STREET + ')'), t)) return r(H(has(new RegExp(BLDG), t) ? 'cityRest' : 'cityStreet'));
     if (has(new RegExp('(' + STREET + ').*(' + BLDG + ')'), t)) return r(H('streetBuilding'));
@@ -159,7 +160,7 @@
     if (has(new RegExp(BLDG + '|building|bldg|address ?3( |$)|address line2'), t)) return r(H('building'));
     if (has(new RegExp(STREET + '|street|banchi|address ?2( |$)|address line1'), t)) return r(H('street'));
     if (has(/住所|所在地|address|addr|jusho/, t)) return r(H('address'));
-    if (has(/電話|(^| )tel|phone|携帯|mobile|keitai|denwa/, t)) {
+    if (has(/電話|(^| )tel|phone|携帯|ケータイ|スマホ|スマートフォン|mobile|keitai|denwa/, t)) {
       if (home) return r('homeTel');
       if (has(/自宅|固定|home|house|jitaku/, all)) return r('telHome');
       return r('telMobile');
@@ -179,7 +180,7 @@
     if (has(/フリガナ|ふりがな|カナ|かな|kana|furigana|yomi|読み|よみ/, t) || token('セイ|メイ|せい|めい', t)) {
       return r('nameKana', namePart(ctx.clues, 'Kana'));
     }
-    if (has(/氏名|名前|姓名|お名前|shimei|namae|last ?name|first ?name|family ?name|given ?name|(^| )lname|(^| )fname/, t) ||
+    if (has(/氏名|名前|姓名|お名前|苗字|名字|shimei|namae|last ?name|first ?name|family ?name|given ?name|(^| )lname|(^| )fname/, t) ||
         token('姓|名|name|sei|mei', t)) {
       return r('name', namePart(ctx.clues, ''));
     }
@@ -350,6 +351,15 @@
     return out;
   }
 
+  // "苗字" on one row and "名前" on the next: right after a box for the family name, a box
+  // that reads as the whole name is the given name.
+  function refineNames(slots) {
+    return slots.map((s, i) => {
+      const m = /^fullName(Kana|Roma)?$/.exec(s || '');
+      return m && slots[i - 1] === 'lastName' + (m[1] || '') ? 'firstName' + (m[1] || '') : s;
+    });
+  }
+
   // Plan 2: items that could hurt if a page collected them through a field the user cannot
   // see go only into a field the user clicked. Names, school and e-mail are filled at once.
   function needsClick(slot) {
@@ -497,7 +507,13 @@
       }
       case 'telMobile': case 'telHome': case 'homeTel': {
         const parts = splitTel(v(slot));
-        out = wantsHyphen(h) ? parts.join('-') : parts.join('');
+        // "+81-90-…": the country code takes the place of the leading 0.
+        if (/\+81/.test(String(h.placeholder || '') + ' ' + String(h.text || '')) && parts[0]) {
+          const rest = [parts[0].replace(/^0/, '')].concat(parts.slice(1));
+          out = '+81' + (wantsHyphen(h) ? '-' + rest.join('-') : rest.join(''));
+        } else {
+          out = wantsHyphen(h) ? parts.join('-') : parts.join('');
+        }
         break;
       }
       case 'cityStreet': out = v('city') + v('street'); break;
@@ -518,7 +534,31 @@
         out = PROFILE_KEYS.includes(slot) ? v(slot) : '';
       }
     }
+    if (out && ADDRESS_TEXT.test(slot) && /全角(?!カナ|カタカナ)/.test(String(h.text || ''))) out = toFullWidth(out);
     return out ? String(out) : null;
+  }
+
+  // Address boxes that may ask for full-width letters and digits ("全角で入力").
+  const ADDRESS_TEXT = /^(home)?(city|street|building|cityStreet|cityRest|streetBuilding|prefCityStreet|address)$/i;
+  const toFullWidth = (s) => String(s).replace(/[!-~]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 0xFEE0)).replace(/ /g, '　');
+
+  // A value that does not fit maxlength is not cut short (decision C), except that a postal
+  // code or phone number may drop its hyphens to fit. Returns the value to put in, or null.
+  function fitLength(slot, value, maxLength) {
+    if (!(maxLength > 0) || value.length <= maxLength) return value;
+    const bare = value.replace(/-/g, '');
+    return /^(postal|homePostal|telMobile|telHome|homeTel)$/.test(slot) && bare.length <= maxLength ? bare : null;
+  }
+
+  // Western years named in an option: "2003", "平成15年", "H15", "昭和64年／平成元年" (two names for 1989).
+  const ERAS = { 明治: 1867, 大正: 1911, 昭和: 1925, 平成: 1988, 令和: 2018, m: 1867, t: 1911, s: 1925, h: 1988, r: 2018 };
+  function yearsIn(text) {
+    const t = String(text || '').normalize('NFKC');
+    const out = (t.match(/1[89]\d\d|20\d\d/g) || []).map(Number);
+    for (const m of t.matchAll(/(明治|大正|昭和|平成|令和|(?<![a-z])[mtshr])\s*(元|\d{1,2})(?!\d)/gi)) {
+      out.push(ERAS[m[1].toLowerCase()] + (m[2] === '元' ? 1 : Number(m[2])));
+    }
+    return out;
   }
 
   // Index of the option to choose in a select (or radio group) for this slot, or -1.
@@ -529,6 +569,11 @@
     const list = options.map((o) => ({ v: normalize(o.value), t: normalize(o.text) }));
     let i = list.findIndex((o) => o.t === want || o.v === want);
     if (i >= 0) return i;
+    if (/Year$/.test(slot)) {
+      const y = Number(digits(value));
+      i = options.findIndex((o) => yearsIn(o.text).includes(y) || yearsIn(o.value).includes(y));
+      if (i >= 0) return i;
+    }
     if (/Year$|Month$|Day$/.test(slot)) {
       const n = Number(digits(value));
       i = list.findIndex((o) => (digits(o.t) !== '' && Number(digits(o.t)) === n) || (digits(o.v) !== '' && Number(digits(o.v)) === n && o.t !== ''));
@@ -539,8 +584,9 @@
       if (kind) return list.findIndex((o) => kind.test(o.t) || kind.test(o.v));
     }
     if (/pref$|Pref$/.test(slot) || slot === 'pref') {
-      const stem = want.replace(/[都府県]$/, '');
-      return list.findIndex((o) => o.t.replace(/[都府県]$/, '') === stem);
+      // "13 東京都", "13：東京都": the number in front is a code, not part of the name.
+      const stem = (t) => t.replace(/^[\d\s]+/, '').replace(/[都府県]$/, '');
+      return list.findIndex((o) => stem(o.t) === stem(want));
     }
     if (want.length >= 2) return list.findIndex((o) => o.t.length >= 2 && (o.t.includes(want) || want.includes(o.t)));
     return -1;
@@ -590,7 +636,7 @@
     PREFS, PROFILE_FIELDS, PROFILE_KEYS, SLOTS, MAX_SITES, MAX_FIELDS_PER_SITE, MAX_KEY_LENGTH,
     normalize, classify, assignSlots, runIds, refineAddress, needsClick, fieldKeys, validHost, valueFor, matchOption,
     toHiragana, toKatakana, toHalfKana, kanaStyle, wantsHyphen, splitTel,
-    sanitizeProfile, sanitizeSites,
+    sanitizeProfile, sanitizeSites, fitLength, refineNames, yearsIn,
   };
   root.AutofillCore = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
