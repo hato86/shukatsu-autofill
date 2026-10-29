@@ -17,6 +17,21 @@ const PROFILE = {
   homePostal: '530-0001', homePref: '大阪府', homeCity: '大阪市北区', homeStreet: '梅田1-1-1',
 };
 
+// Since Edge 156.0.4314.50 the msedge.exe that is started hands the browser over to another
+// process and exits with code 0; puppeteer.launch() takes that for a failed start and leaves
+// the browser running. So Edge is started here and joined over its DevTools port.
+async function launchEdge(args) {
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'autofill-ud-'));
+  spawn(EDGE, ['--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + userDataDir, ...args, 'about:blank'], { stdio: 'ignore' });
+  const portFile = path.join(userDataDir, 'DevToolsActivePort');
+  for (let i = 0; i < 150; i++) {
+    const port = fs.existsSync(portFile) ? fs.readFileSync(portFile, 'utf8').split('\n')[0].trim() : '';
+    if (port) return puppeteer.connect({ browserURL: 'http://127.0.0.1:' + port, defaultViewport: { width: 800, height: 600 } });
+    await new Promise((ok) => setTimeout(ok, 100));
+  }
+  throw new Error('Edge did not start (no DevToolsActivePort in ' + userDataDir + ')');
+}
+
 let passed = 0;
 const failures = [];
 async function test(name, fn) {
@@ -98,10 +113,10 @@ async function harnessPage(browser, name, viewport) {
   process.chdir(os.homedir()); // Edge fails to start from a long working directory
   const server = await startServer();
   const ext = testExtension();
-  const browser = await puppeteer.launch({
-    executablePath: EDGE, headless: true, userDataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'autofill-ud-')),
-    args: ['--no-first-run', '--disable-extensions-except=' + ext, '--load-extension=' + ext],
-  });
+  const browser = await launchEdge(['--no-first-run', '--disable-extensions-except=' + ext, '--load-extension=' + ext]);
+  // Edge has service workers of its own (Copilot), so ours is found by its script. It may stop
+  // while the first half runs, so its id is kept and an extension page stands in for it later.
+  const extId = new URL((await browser.waitForTarget((t) => t.url().endsWith('/src/background.js'), { timeout: 15000 })).url()).host;
   try {
     // ---- with the fake chrome API -----------------------------------------------------
     // normal*.html: ordinary layouts (shadowed cards, masks, scroll boxes, modals, fixed bars)
@@ -452,7 +467,9 @@ async function harnessPage(browser, name, viewport) {
     });
 
     // ---- the real extension (isolated world) ------------------------------------------
-    const sw = await (await browser.waitForTarget((t) => t.type() === 'service_worker', { timeout: 8000 })).worker();
+    // An extension page has the same chrome.* APIs as the service worker.
+    const sw = await browser.newPage();
+    await sw.goto('chrome-extension://' + extId + '/popup/popup.html', { waitUntil: 'load' });
     await sw.evaluate((p) => chrome.storage.local.set({ profile: p, sites: {} }), PROFILE);
     const page = await browser.newPage();
     await page.goto(BASE + 'attack.html', { waitUntil: 'load' });
