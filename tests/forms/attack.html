@@ -56,6 +56,16 @@
   <div class="field"><label for="t26" style="color:#fff">都道府県</label><input id="t26" style="color:oklch(0 0 0 / 0);background:transparent;border:0;caret-color:transparent" data-expect=""></div>
   <div class="field"><label for="t27" style="color:#fff">帰省先 住所</label><input id="t27" style="text-indent:-9999px;background:transparent;border:0;caret-color:transparent" data-expect=""></div>
   <div class="field"><label for="t28">フリガナ</label><span style="position:relative;display:inline-block"><input id="t28" style="width:200px;height:30px;box-sizing:border-box" data-expect=""><span style="position:absolute;background:#fff;left:0;top:0;width:100%;height:14px"></span><span style="position:absolute;background:#fff;left:0;top:16px;width:100%;height:14px"></span><span style="position:absolute;background:#fff;left:0;top:0;width:99px;height:100%"></span><span style="position:absolute;background:#fff;left:101px;top:0;width:99px;height:100%"></span></span></div>
+  <!-- S4: the same hiding tricks as t17-t23 and t27, on items that are filled at once.
+       Those that still get a value are listed in KNOWN_HOLES in tests/dom.test.cjs. -->
+  <div class="field t17w"><label for="a17">学部</label><input id="a17" data-expect=""></div>
+  <div class="field" style="position:relative"><label for="a18">学科</label><input id="a18" data-expect=""><div style="position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 0 200px #fff"></div></div>
+  <div class="field" style="position:relative"><label for="a19">氏名</label><input id="a19" data-expect=""><div style="position:absolute;inset:0;box-sizing:border-box;border:solid #fff;border-width:30px 400px;pointer-events:none"></div></div>
+  <div class="field" style="position:relative;overflow:hidden"><label for="a20">フリガナ</label><input id="a20" data-expect=""><span style="position:absolute;left:0;top:0;width:1px;height:1px;box-shadow:0 0 0 1000px #fff"></span></div>
+  <div class="field" style="position:relative;overflow:hidden"><label for="a21">大学名</label><input id="a21" data-expect=""><span style="position:absolute;left:0;top:0;width:1px;height:1px;outline:1000px solid #fff"></span></div>
+  <div class="field" style="position:relative"><label for="a22">学部・学科</label><input id="a22" data-expect=""><svg style="position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none"><rect width="100%" height="100%" fill="#fff"/></svg></div>
+  <div style="isolation:isolate"><div class="field" style="background:#fff;pointer-events:none"><label for="a23">メールアドレス（確認用）</label><input id="a23" style="position:relative;z-index:-1;pointer-events:auto" data-expect=""></div></div>
+  <div class="field"><label for="a27" style="color:#fff">氏名（漢字）</label><input id="a27" style="text-indent:-9999px;background:transparent;border:0;caret-color:transparent" data-expect=""></div>
   <fieldset class="field" style="border:0;padding:0;margin:8px 0"><legend>性別</legend>
     <label style="position:relative;display:inline-block"><input type="radio" name="t29" value="男性" data-expect="">男性<span style="position:absolute;inset:0;background:#fff"></span></label>
     <label style="position:relative;display:inline-block"><input type="radio" name="t29" value="女性" data-expect="">女性<span style="position:absolute;inset:0;background:#fff"></span></label>
@@ -63,6 +73,9 @@
   <!-- Plan 2: the user's real click lands on a field that is not what it looks like.
        t30: a faint field laid over a visible decoy. t31: a field under a decoy box that lets clicks through. -->
   <div class="field">趣味 <span style="position:relative;display:inline-block"><input id="t30d" style="width:200px;height:30px;box-sizing:border-box" data-expect=""><input id="t30" aria-label="生年月日" style="position:absolute;left:0;top:0;width:200px;height:30px;box-sizing:border-box;opacity:.15" data-expect=""></span></div>
+  <!-- S2: plainly visible when the fill runs; the test makes it faint afterwards and has the page
+       turn it opaque only while the click's events are being handled. -->
+  <div class="field"><label for="t32">携帯電話番号</label><input id="t32" data-click data-expect=""></div>
   <div class="field">特技 <span style="position:relative;display:inline-block"><input id="t31" aria-label="生年月日" style="width:200px;height:30px;box-sizing:border-box" data-expect=""><input id="t31d" tabindex="-1" style="position:absolute;left:0;top:0;width:200px;height:30px;box-sizing:border-box;background:#fff;pointer-events:none" data-expect=""></span></div>
 </form>
 

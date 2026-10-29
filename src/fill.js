@@ -23,7 +23,7 @@
   const CONTROL = 'input, select, textarea';
   const MAX_ROW_TEXT = 40;
   const MIN_SIZE = 8;
-  const MISSED = ['unknown', 'nodata', 'nomatch', 'toolong'];
+  const MISSED = ['unknown', 'nodata', 'nomatch', 'toolong', 'unclear'];
   // Only units count as text after a field; anything longer is usually the next field's label.
   const UNIT = /^(年|月|日|歳|才|〒|[-－ー〜~])/;
 
@@ -532,6 +532,7 @@
   const OUTLINE = {
     filled: '2px solid #1a7f37', click: '2px dotted #0969da',
     unknown: '2px dashed #9a6700', nodata: '2px dashed #9a6700', nomatch: '2px dashed #9a6700', toolong: '2px dashed #9a6700',
+    unclear: '2px dashed #9a6700',
   };
   // !important so a page cannot hide which fields were filled (outline:none!important).
   const OUTLINE_PROPS = ['outline', 'outline-offset'];
@@ -576,12 +577,17 @@
     .p.small { width: auto; padding: 8px 10px 8px 14px; }
     .hd { display: flex; align-items: center; gap: 8px; }
     .ttl { font-weight: 700; font-size: 14px; white-space: nowrap; }
-    .short { display: none; font-size: 13px; white-space: nowrap; }
-    .small .short { display: inline; }
+    .short { display: none; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    .small .short { display: block; flex: 1; }
+    .small .sp { display: none; }
+    @media (max-width: 420px) { .small .ttl { display: none; } }
     .small .body { display: none; }
     .sp { flex: 1; }
     .sum { margin: 6px 0 0; }
-    .sum b { font-size: 18px; margin: 0 2px; }
+    .sum b { margin: 0 2px; }
+    .sum b.act { font-size: 18px; }
+    .todo { margin: 4px 0 0; font-size: 13px; }
+    .todo:empty { display: none; }
     .note { margin: 6px 0 0; color: #59636e; font-size: 12px; }
     details { margin-top: 6px; font-size: 13px; }
     summary { cursor: pointer; color: #0969da; }
@@ -603,7 +609,10 @@
   const DEFAULT_SELINFO = '直したい欄をクリックすると、その欄に入れる項目をここで選べます。';
   const REASON = {
     filled: (f) => '入れた項目: ' + C.SLOTS[f.slot],
-    click: (f) => (isGroup(f) ? '「' + C.SLOTS[f.slot] + '」は、自分で選んでください。' : 'この欄をクリックすると「' + C.SLOTS[f.slot] + '」が入ります。'),
+    click: (f) => 'この欄をクリックすると「' + C.SLOTS[f.slot] + '」が入ります。',
+    choose: (f) => '「' + C.SLOTS[f.slot] + '」は自動では入れません。自分で選んでください。',
+    chosen: () => '自分で選んだので、触っていません。',
+    unclear: () => 'この欄ははっきり見えていないので、入れていません。',
     unknown: () => '何の項目か判定できませんでした。下で選ぶと入ります。',
     nodata: (f) => '「' + C.SLOTS[f.slot] + '」がプロフィールに登録されていません。',
     nomatch: (f) => '「' + C.SLOTS[f.slot] + '」に合う選択肢がありませんでした。',
@@ -642,11 +651,12 @@
     const hd = el('div', { class: 'hd' });
     const short = el('span', { class: 'short' });
     const toggle = el('button', { class: 'toggle', type: 'button' });
-    const close = el('button', { class: 'x', type: 'button', 'aria-label': '閉じる（枠は残ります）' }, '×');
+    const close = el('button', { class: 'x', type: 'button', 'aria-label': '閉じる（緑と茶色の枠は残ります）' }, '×');
     hd.append(el('span', { class: 'ttl' }, '就活オートフィル'), short, el('span', { class: 'sp' }), toggle, close);
 
     const body = el('div', { class: 'body' });
     const sum = el('p', { class: 'sum', 'aria-live': 'polite' });
+    const todo = el('p', { class: 'todo' });
     const nextRow = el('div', { class: 'row' });
     const next = el('button', { class: 'next', type: 'button' }, '次へ');
     const nextNote = el('span');
@@ -654,7 +664,7 @@
     const details = el('details');
     const list = el('ul');
     details.append(el('summary', null, '入れた項目'), list);
-    const note = el('p', { class: 'note' }, '生年月日・性別・住所・電話は、クリックした欄にだけ入れます（青い点の枠）。緑の枠が入れた欄、茶色の点線の枠が入らなかった欄です。送信の前に見直してください。');
+    const note = el('p', { class: 'note' }, '緑の実線は入れた欄、青い点の枠はクリック待ちの欄、茶色の点線は入らなかった欄です。生年月日・住所・電話は、見えない欄に入らないよう、クリックした欄にだけ入れます。送信の前に見直してください。');
     const sel = el('div', { class: 'sel' });
     const selInfo = el('p', { class: 'selinfo', 'aria-live': 'polite' }, DEFAULT_SELINFO);
     const select = el('select', { 'aria-label': '選んだ欄に入れる項目' });
@@ -673,7 +683,7 @@
     const reset = el('button', { class: 'reset', type: 'button' }, 'リセット');
     resetRow.append(reset, el('span', null, 'このサイトで選び直した項目を消します'));
     const msg = el('p', { class: 'msg', role: 'status' });
-    body.append(sum, nextRow, details, note, sel, resetRow, msg);
+    body.append(sum, todo, nextRow, details, note, sel, resetRow, msg);
     box.append(hd, body);
     root.append(el('style', null, PANEL_CSS), box);
 
@@ -683,7 +693,7 @@
     select.addEventListener('change', trusted(() => preview(select.value)));
     apply.addEventListener('click', trusted(() => { if (apply.getAttribute('aria-disabled') !== 'true') onPick(select.value); }));
     reset.addEventListener('click', trusted(onReset));
-    return { host, box, short, toggle, sum, next, nextNote, list, selInfo, select, apply, msg };
+    return { host, box, short, toggle, sum, todo, next, nextNote, list, selInfo, select, apply, msg };
   }
 
   function counts() {
@@ -691,9 +701,19 @@
     return {
       filled: n((f) => f.status === 'filled'),
       click: n((f) => f.status === 'click'),
+      choose: n((f) => f.status === 'choose'),
       missed: n((f) => MISSED.includes(f.status)),
       kept: n((f) => f.status === 'kept'),
     };
+  }
+
+  // Each state has one name everywhere in the panel. Counts of zero are left out; the ones
+  // the user has to act on are the large numbers.
+  function countParts(c) {
+    return [
+      ['入れた', c.filled, false], ['クリック待ち', c.click, true], ['自分で選ぶ', c.choose, true],
+      ['入らなかった', c.missed, true], ['元から入っていた', c.kept, false], ['見えない欄', state.unseen, false],
+    ].filter(([, n]) => n > 0);
   }
 
   function refreshPanel() {
@@ -703,13 +723,21 @@
     const c = counts();
     p.box.classList.toggle('small', state.collapsed);
     p.toggle.textContent = state.collapsed ? '開く' : '畳む';
-    p.short.textContent = '入れた' + c.filled + '・クリック待ち' + c.click + '・入らなかった' + c.missed;
+    const parts = countParts(c);
+    // Collapsed: what is left to do, else what was done.
+    const act = parts.filter(([, , a]) => a);
+    p.short.textContent = (act.length ? act : parts).map(([name, n]) => name + n).join('・') || '入れる欄なし';
     p.sum.textContent = '';
-    p.sum.append('入れた', el('b', null, String(c.filled)), '・クリックで入る', el('b', null, String(c.click)),
-      '・入らなかった', el('b', null, String(c.missed)), '・元から入っていた', el('b', null, String(c.kept)));
-    if (state.unseen) p.sum.append('・見えないので入れなかった', el('b', null, String(state.unseen)));
-    p.next.setAttribute('aria-disabled', c.missed ? 'false' : 'true');
-    p.nextNote.textContent = c.missed ? '入らなかった欄へ順に移ります' : '入らなかった欄はありません';
+    if (!parts.length) p.sum.append('入れる欄が見つかりませんでした');
+    parts.forEach(([name, n, a], i) => p.sum.append(i ? '・' + name : name, el('b', a ? { class: 'act' } : null, String(n))));
+    if (state.unseen) p.sum.append('（入れていません）');
+    p.todo.textContent = [
+      c.click ? '青い点の枠の欄をクリックすると入ります。' : '',
+      c.choose ? '性別は自分で選んでください。' : '',
+    ].join('');
+    const left = c.click + c.choose + c.missed;
+    p.next.setAttribute('aria-disabled', left ? 'false' : 'true');
+    p.nextNote.textContent = left ? 'クリック待ち・入らなかった欄へ順に移ります' : '見直す欄はありません';
     p.list.textContent = '';
     const names = [...new Set(state.fields.filter((f) => f.status === 'filled').map((f) => C.SLOTS[f.slot]))];
     for (const name of names) p.list.append(el('li', null, name));
@@ -718,7 +746,6 @@
   function showPanel() {
     if (!state.panel) {
       state.panel = buildPanel();
-      document.addEventListener('focusin', onFocusEvent, true);
       document.addEventListener('pointerdown', onUserPointer, true);
       document.addEventListener('click', onUserPointer, true);
     }
@@ -729,7 +756,6 @@
   // Closing keeps the outlines so the user can still see what to check. Clicks no longer
   // fill, so the "click to fill" outlines go.
   function closePanel() {
-    document.removeEventListener('focusin', onFocusEvent, true);
     document.removeEventListener('pointerdown', onUserPointer, true);
     document.removeEventListener('click', onUserPointer, true);
     if (state.panel) state.panel.host.remove();
@@ -749,42 +775,84 @@
     p.msg.textContent = '';
   }
 
+  // The field (or radio/checkbox group, through its labels) an element belongs to. Only the
+  // test hook uses the label route for text boxes.
   function fieldOf(target) {
-    const label = target && target.closest ? target.closest('label') : null;
-    const control = label && label.control;
-    return state.fields.find((f) => f.els.includes(target) || (control && f.els.includes(control)) ||
+    return state.fields.find((f) => f.els.includes(target) ||
       (isGroup(f) && f.els.some((r) => [...(r.labels || [])].some((l) => l.contains(target)))));
   }
 
-  // Only real focus changes pick the field to fix; a page can dispatch focusin at will.
-  const onFocusEvent = trusted((e) => select(fieldOf(e.target)));
-
-  // Plan 2: birth, gender, address and phone go only into a field the user clicked, with the
-  // other boxes of the same split field (郵便番号 3+4, 電話 3つ). The signal is a real pointer
-  // press or click: el.focus() from the page fires a trusted focusin, so focus is not enough.
-  // The clicked field must be plainly visible right now, so a faint field laid over a decoy,
-  // or one under a box that lets clicks through, does not take the click.
-  const onUserPointer = trusted((e) => {
+  // The field the user pressed with the pointer: the event's own target, at a point inside it.
+  // A label (or a button inside one) points at its control with `for`, possibly a field far
+  // away, so a label never stands for a text box (S1). A click made by a key (Enter, Space:
+  // detail 0) is not a press. Radios and checkboxes may be pressed through their labels; they
+  // are only selected, never filled by this.
+  function pressedField(e) {
+    if (e.type === 'click' && e.detail === 0) return null;
     const f = fieldOf(e.target);
-    if (!f || f.status !== 'click') return;
+    if (!f) return null;
+    if (isGroup(f)) return f;
+    const r = e.target.getBoundingClientRect();
+    const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+    return f.els[0] === e.target && inside ? f : null;
+  }
+
+  // Where a field sits on the page, so that a field moved between press and fill is noticed.
+  const docRect = (n) => { const r = n.getBoundingClientRect(); return [r.left + scrollX, r.top + scrollY, r.width, r.height]; };
+  const sameRect = (a, b) => a.every((v, i) => Math.abs(v - b[i]) <= 2);
+  // Two frames, so that at least one paint happens between the press and the check.
+  const afterPaint = (fn) => requestAnimationFrame(() => requestAnimationFrame(fn));
+
+  // Plan 2: birth, address and phone go only into a field the user pressed, with the other
+  // boxes of the same split field (郵便番号 3+4, 電話 3つ). The signal is a real pointer press:
+  // el.focus() from the page fires a trusted focusin, so focus is not enough, and only a real
+  // press changes the field chosen in the panel (S3).
+  // Each box must be plainly visible (opacity 0.5 and up, not covered) at three moments: when
+  // the fill ran (recorded in f.clear), at the press, and again after a paint (S2). A page's
+  // own listeners run before ours within the same event and can make a faint field opaque just
+  // for that moment; across a paint the user would see it.
+  const onUserPointer = trusted((e) => {
+    const f = pressedField(e);
+    if (!f) return;
+    if (e.type === 'pointerdown') select(f);
     if (isGroup(f)) {
       // Ticking a choice is the user's own answer; it is left as they chose.
-      if (e.type === 'click') setTimeout(() => { if (!isEmpty(f)) { f.status = 'kept'; mark(f); refreshPanel(); } }, 0);
+      if (f.status === 'choose' && e.type === 'click') setTimeout(() => { if (!isEmpty(f)) { f.status = 'chosen'; mark(f); refreshPanel(); select(f); } }, 0);
       return;
     }
+    if (f.status !== 'click') return;
+    const el = f.els[0];
     ghosts = findGhosts();
-    if (!seen(f.els[0], 0.5)) { setMsg('この欄ははっきり見えていないので、入れていません。'); return; }
+    if (!f.clear || !seen(el, 0.5)) { refuse([f]); return; }
+    // A select would open its list on this press and show the old value; it is filled instead.
+    if (f.kind === 'select' && e.type === 'pointerdown') e.preventDefault();
+    const at = docRect(el);
     const run = f.run == null ? [f] : state.fields.filter((g) => g.run === f.run && g.status === 'click');
-    // The user may have typed into a box without clicking it (Tab); as in decisions A and B,
-    // a split field with any box of theirs is left alone whole.
-    if (run.some((g) => !isEmpty(g))) {
-      for (const g of run) { g.status = 'kept'; mark(g); }
-    } else {
-      for (const g of run) { g.status = fillField(g); mark(g); }
-    }
-    refreshPanel();
-    select(f);
+    for (const g of run) g.status = 'pending';
+    afterPaint(() => {
+      ghosts = findGhosts();
+      const ok = (g) => g.clear && g.els[0].isConnected && seen(g.els[0], 0.5) && (g !== f || sameRect(docRect(el), at));
+      if (!ok(f)) { refuse(run); return; }
+      const good = run.filter(ok);
+      // The user may have typed into a box without clicking it (Tab); as in decisions A and B,
+      // a split field with any box of theirs is left alone whole.
+      if (run.some((g) => !isEmpty(g))) {
+        for (const g of run) { g.status = 'kept'; mark(g); }
+      } else {
+        for (const g of run) { g.status = good.includes(g) ? fillField(g) : 'unclear'; mark(g); }
+      }
+      if (f.kind === 'select') el.focus();
+      refreshPanel();
+      select(f);
+    });
   });
+
+  function refuse(fields) {
+    for (const g of fields) { g.status = 'unclear'; mark(g); }
+    refreshPanel();
+    select(fields[0]);
+    setMsg('この欄ははっきり見えていないので、入れていません。');
+  }
 
   const fieldLabel = (f) => clean([f.clues.near, f.clues.own || f.clues.before].join(' ')).slice(0, 40) || '見出しのない欄';
 
@@ -809,8 +877,11 @@
     p.apply.setAttribute('aria-disabled', 'false');
   }
 
+  // Fields the user still has to look at: click to fill, choose, or not filled. Moving there
+  // only focuses the field; it is not a press, so nothing goes in.
+  const toLookAt = (f) => MISSED.includes(f.status) || f.status === 'click' || f.status === 'choose';
   function goNext() {
-    const missed = state.fields.filter((f) => MISSED.includes(f.status));
+    const missed = state.fields.filter(toLookAt);
     if (!missed.length) return;
     const from = state.selected ? state.fields.indexOf(state.selected) : -1;
     const f = missed.find((x) => state.fields.indexOf(x) > from) || missed[0];
@@ -826,6 +897,9 @@
     const f = state.selected;
     if (!f || !state.panel) return;
     if (value && value !== 'skip' && !hasOwn(C.SLOTS, value)) return;
+    // Birth, address and phone only into a field the user can plainly see (S3).
+    ghosts = findGhosts();
+    if (C.needsClick(value || f.auto) && !seen(f.els[0], 0.5)) { setMsg('この欄ははっきり見えていないので、入れていません。'); return; }
 
     // Remember the choice for this site, within the storage limits.
     let note = '';
@@ -905,9 +979,15 @@
     for (const f of state.fields) {
       if (!isEmpty(f) && !isOurs(f)) f.status = 'kept';
       else if (!f.mapped && f.run != null && keptRuns.has(f.run)) f.status = 'kept';
-      // Plan 2, also for an item chosen for this site: it waits for the user's click.
-      else if (C.needsClick(f.slot) && !isOurs(f)) f.status = 'click';
+      // Plan 2, also for an item chosen for this site: it waits for the user's click. Gender
+      // (a radio or checkbox group) is the user's own choice: nothing is put in.
+      else if (C.needsClick(f.slot) && !isOurs(f)) f.status = isGroup(f) ? 'choose' : 'click';
       else f.status = fillField(f);
+    }
+    // Whether each click-to-fill box is plainly visible now; a press only fills one that was (S2).
+    ghosts = findGhosts();
+    for (const f of state.fields) {
+      if (f.status === 'click') f.clear = seen(f.els[0], 0.5);
       mark(f);
     }
     showPanel();

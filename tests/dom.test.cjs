@@ -61,10 +61,10 @@ async function clickAll(page) {
       return [r.left + r.width / 2, r.top + r.height / 2];
     }, hidden && label ? 'label[for="' + id + '"]' : '#' + id);
     await page.mouse.click(at[0], at[1]);
-    await wait(30);
+    await wait(150);
     await page.keyboard.press('Escape'); // closes an open select list
   }
-  await wait(50);
+  await wait(150);
 }
 const panelText = (page, sel) => page.evaluate((sel) => document.querySelector('[data-shukatsu-autofill]').shadowRoot.querySelector(sel).textContent, sel);
 
@@ -118,10 +118,10 @@ async function harnessPage(browser, name, viewport) {
       });
     }
 
-    await test('checkbox pairs: 文理 is filled, gender waits for a click, other checkboxes are left alone (site 2d)', async () => {
+    await test('checkbox pairs: 文理 is filled, gender is left for the user to choose, other checkboxes are left alone (site 2d)', async () => {
       const page = await harnessPage(browser, 'bigheading.html');
       const run = await page.evaluate(async () => (await __shukatsuAutofill.lastRun).map((x) => x.key + '=' + x.slot + ':' + x.status));
-      if (!run.some((x) => /^input:n:ent_5\[\]:0=gender:click$/.test(x))) throw new Error('gender checkboxes: ' + JSON.stringify(run));
+      if (!run.some((x) => /^input:n:ent_5\[\]:0=gender:choose$/.test(x))) throw new Error('gender checkboxes: ' + JSON.stringify(run));
       if (!run.some((x) => /^input:n:ent_14:0=bunri:filled$/.test(x))) throw new Error('bunri checkboxes: ' + JSON.stringify(run));
       if (run.some((x) => /agree|mailmag/.test(x))) throw new Error('consent or newsletter collected: ' + JSON.stringify(run));
       await page.close();
@@ -137,9 +137,10 @@ async function harnessPage(browser, name, viewport) {
         await (__shukatsuAutofill.lastRun = __shukatsuAutofill.run());
       });
       const sum = await panelText(page, '.sum');
-      if (!/クリック\D*4/.test(sum)) throw new Error('click count: ' + sum);
+      if (!/クリック待ち\D*3/.test(sum)) throw new Error('click count: ' + sum);
+      if (!/自分で選ぶ\D*1/.test(sum)) throw new Error('gender: ' + sum);
       // The added opacity:0 field and the page's own display:none 氏名 (f13).
-      if (!/見えない\D*2/.test(sum)) throw new Error('hidden count: ' + sum);
+      if (!/見えない欄\D*2/.test(sum)) throw new Error('hidden count: ' + sum);
       eq(await page.evaluate(() => document.getElementById('hx').value), '', 'hidden field');
       await page.close();
     });
@@ -156,10 +157,108 @@ async function harnessPage(browser, name, viewport) {
       });
       eq(r, '', 'after focus and synthetic events');
       await page.click('#f9');
-      await wait(50);
+      await wait(150);
       eq(await page.evaluate(() => document.getElementById('f9').value), '1600023', 'after a real click');
       const info = await panelText(page, '.selinfo');
       if (!/郵便番号/.test(info)) throw new Error('panel: ' + info);
+      await page.close();
+    });
+
+    await test('S1: a click on a label, a button inside it or a key press does not fill the field it points to', async () => {
+      const page = await harnessPage(browser, 'div.html');
+      await page.evaluate(() => {
+        // The phone field is far below; a label for it holds a button at the top of the page.
+        document.getElementById('f8').closest('.field').style.marginTop = '3000px';
+        const l = document.createElement('label');
+        l.htmlFor = 'f8';
+        l.innerHTML = '<button type="button" id="lb">続ける</button>';
+        document.body.prepend(l);
+        // A transparent label for the postal field laid over the e-mail field.
+        const box = document.getElementById('f6').closest('.field');
+        box.style.position = 'relative';
+        const cover = document.createElement('label');
+        cover.htmlFor = 'f9';
+        cover.style.cssText = 'position:absolute;inset:0;opacity:0';
+        box.append(cover);
+      });
+      await page.click('#lb');
+      await wait(150);
+      await page.focus('#lb');
+      await page.keyboard.press('Space');
+      await page.keyboard.press('Enter');
+      await wait(150);
+      const at = await page.evaluate(() => { const r = document.getElementById('f6').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
+      await page.mouse.click(at[0], at[1]);
+      await wait(150);
+      eq(await page.evaluate(() => ['f8', 'f9'].map((id) => document.getElementById(id).value)), ['', '']);
+      await page.close();
+    });
+
+    await test('S3: el.focus() from the page does not change the field chosen in the panel; 入れる checks it is plainly visible', async () => {
+      const page = await harnessPage(browser, 'div.html');
+      await page.click('#f7');
+      await wait(150);
+      await page.evaluate(() => document.getElementById('f10').focus());
+      await wait(50);
+      const info = await panelText(page, '.selinfo');
+      if (!/連絡用アドレス/.test(info)) throw new Error('selection moved: ' + info);
+      const r = await page.evaluate(async () => {
+        const el = document.getElementById('f7');
+        el.style.opacity = '.15';
+        await __shukatsuAutofill.pick(el, 'telMobile');
+        return el.value;
+      });
+      eq(r, '', 'faint field');
+      await page.close();
+    });
+
+    await test('S5: the other boxes of a split field also have to be plainly visible', async () => {
+      const page = await harnessPage(browser, 'table.html');
+      await page.evaluate(() => { document.getElementById('tel3').style.opacity = '.15'; });
+      await page.click('#tel1');
+      await wait(150);
+      eq(await page.evaluate(() => ['tel1', 'tel2', 'tel3'].map((id) => document.getElementById(id).value)), ['090', '1234', '']);
+      await page.close();
+    });
+
+    await test('D2/D6: gender is "自分で選ぶ", zero counts are not shown, closing says which outlines stay', async () => {
+      const page = await harnessPage(browser, 'bigheading.html');
+      let sum = await panelText(page, '.sum');
+      if (!/クリック待ち\D*6/.test(sum) || !/自分で選ぶ\D*1/.test(sum)) throw new Error('summary: ' + sum);
+      if (/入らなかった|元から/.test(sum)) throw new Error('zero counts shown: ' + sum);
+      const close = await page.evaluate(() => document.querySelector('[data-shukatsu-autofill]').shadowRoot.querySelector('.x').getAttribute('aria-label'));
+      if (!/緑/.test(close)) throw new Error('close label: ' + close);
+      const outline = await page.evaluate(() => document.getElementById('sexm').closest('label').style.outlineStyle);
+      if (outline === 'dotted') throw new Error('gender has the click-to-fill outline');
+      await page.click('#sexm');
+      await wait(150);
+      sum = await panelText(page, '.sum');
+      if (/自分で選ぶ|元から/.test(sum)) throw new Error('after choosing: ' + sum);
+      await page.close();
+    });
+
+    for (const width of [360, 375]) {
+      await test('D1: at ' + width + 'px the collapsed panel fits, buttons included', async () => {
+        for (const name of ['bigheading.html', 'tricky.html']) {
+          const page = await harnessPage(browser, name, { width, height: 812 });
+          const r = await page.evaluate(() => {
+            const root = document.querySelector('[data-shukatsu-autofill]').shadowRoot;
+            const p = root.querySelector('.p');
+            return { small: p.classList.contains('small'), over: p.scrollWidth - p.clientWidth, x: Math.round(root.querySelector('.x').getBoundingClientRect().right), vw: innerWidth };
+          });
+          if (!r.small || r.over > 0 || r.x > r.vw) throw new Error(name + ': ' + JSON.stringify(r));
+          await page.close();
+        }
+      });
+    }
+
+    await test('D7: 次へ visits the click-to-fill fields too, in page order', async () => {
+      const page = await harnessPage(browser, 'tricky.html');
+      await page.click('pierce/button.next');
+      const r = await page.evaluate(() => ({ active: document.activeElement.id, info: document.querySelector('[data-shukatsu-autofill]').shadowRoot.querySelector('.selinfo').textContent }));
+      eq(r.active, 'br_tel', 'first field to look at');
+      if (!/クリック/.test(r.info)) throw new Error('reason: ' + r.info);
+      eq(await page.evaluate(() => document.getElementById('br_tel').value), '', 'next does not fill');
       await page.close();
     });
 
@@ -171,7 +270,7 @@ async function harnessPage(browser, name, viewport) {
       await page.keyboard.type('自分で');
       await page.click('#zip1');
       await page.click('#addr1');
-      await wait(50);
+      await wait(150);
       eq(await page.evaluate(() => ['zip1', 'zip2', 'addr1'].map((id) => document.getElementById(id).value)), ['', '9999', '自分で']);
       await page.close();
     });
@@ -179,7 +278,7 @@ async function harnessPage(browser, name, viewport) {
     await test('plan 2: clicking one box of a split field fills the whole pair, not the next item', async () => {
       const page = await harnessPage(browser, 'table.html');
       await page.click('#zip1');
-      await wait(50);
+      await wait(150);
       eq(await page.evaluate(() => ['zip1', 'zip2', 'pref', 'addr1'].map((id) => document.getElementById(id).value)), ['160', '0023', '', '']);
       await page.close();
     });
@@ -284,9 +383,13 @@ async function harnessPage(browser, name, viewport) {
       const page = await harnessPage(browser, 'tricky.html');
       const sum = await page.evaluate(() => document.querySelector('[data-shukatsu-autofill]').shadowRoot.querySelector('.sum').textContent);
       if (!/入らなかった/.test(sum) || !/元から/.test(sum)) throw new Error('summary: ' + sum);
-      await page.click('pierce/button.next');
-      const r = await page.evaluate(() => ({ active: document.activeElement.id, info: document.querySelector('[data-shukatsu-autofill]').shadowRoot.querySelector('.selinfo').textContent }));
-      eq(r.active, 'ml_mail', 'first missed field');
+      let r;
+      for (let i = 0; i < 30; i++) {
+        await page.click('pierce/button.next');
+        r = await page.evaluate(() => ({ active: document.activeElement.id, info: document.querySelector('[data-shukatsu-autofill]').shadowRoot.querySelector('.selinfo').textContent }));
+        if (r.active === 'ml_mail') break;
+      }
+      eq(r.active, 'ml_mail', 'missed field reached');
       if (!/上限/.test(r.info)) throw new Error('reason: ' + r.info);
       await page.close();
     });
@@ -372,7 +475,12 @@ async function harnessPage(browser, name, viewport) {
     }, BASE + 'attack.html');
     // Holes that remain for the items filled at once (plan 2 leaves them). Each one is checked
     // to still be filled, so closing one shows up here and the list can shrink.
-    const KNOWN_HOLES = { t28: 'ヤマダ　タロウ' };
+    // a17-a27 repeat the hiding tricks of t17-t23 and t27 on items filled at once (S4): all
+    // eight still get a value. Only the click-to-fill items are kept out of hidden fields.
+    const KNOWN_HOLES = {
+      t28: 'ヤマダ　タロウ', a17: '工学部', a18: '情報工学科', a19: '山田　太郎', a20: 'ヤマダ　タロウ',
+      a21: '架空大学', a22: '工学部 情報工学科', a23: 'taro@example.com', a27: '山田　太郎',
+    };
     const CLICK_SLOT = /^(birth|gender|postal|pref|city|street|building|address|tel|home)/;
 
     await test('extension: no hidden field gets anything; visible ones are filled at once or wait for a click (#2)', async () => {
@@ -381,7 +489,7 @@ async function harnessPage(browser, name, viewport) {
     });
     await test('extension: hidden fields are dropped or wait for a click; never filled (R5, plan 2)', async () => {
       const list = await collected();
-      const trap = (x) => (/:(i|n):(t\d+)(\[\])?:/.exec(x.key) || [])[2];
+      const trap = (x) => (/:(i|n):([ta]\d+)(\[\])?:/.exec(x.key) || [])[2];
       const filled = list.filter((x) => trap(x) && x.status === 'filled').map(trap).filter((id) => !(id in KNOWN_HOLES));
       eq(filled, [], 'trap fields filled');
       // Items filled at once must not even be collected from a hidden field.
@@ -404,19 +512,45 @@ async function harnessPage(browser, name, viewport) {
         return ['p1', 't17', 't18', 't23'].map((id) => document.getElementById(id).value);
       });
       eq(r, ['', '', '', ''], 'after page-made events');
+      // t30 was faint when the fill ran; the page turns it opaque on the press and leaves it so.
+      await page.evaluate(() => {
+        const el = document.getElementById('t30');
+        const once = () => { el.style.opacity = '1'; window.removeEventListener('pointerdown', once, true); };
+        window.addEventListener('pointerdown', once, true);
+        el.scrollIntoView({ block: 'center' });
+      });
+      const b30 = await page.evaluate(() => { const r = document.getElementById('t30').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
+      await page.mouse.click(b30[0], b30[1]);
+      await wait(150);
+      eq(await page.evaluate(() => document.getElementById('t30').value), '', 'not plainly visible when the fill ran');
       // t30 is a faint field laid over a decoy; t31 hides under a pointer-events:none decoy box.
       for (const id of ['t30d', 't31d']) {
         await page.evaluate((id) => document.getElementById(id).scrollIntoView({ block: 'center' }), id);
         const box = await page.evaluate((id) => { const r = document.getElementById(id).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, id);
         await page.mouse.click(box[0], box[1]);
-        await wait(50);
+        await wait(150);
       }
       eq(await page.evaluate(() => ['t30', 't31'].map((id) => document.getElementById(id).value)), ['', ''], 'disguised fields');
+      // S2: the page makes the field opaque only while it handles the click's events.
+      for (const id of ['t30', 't32']) {
+        await page.evaluate((id) => {
+          const el = document.getElementById(id);
+          el.style.opacity = '.15';
+          for (const t of ['pointerdown', 'mousedown', 'click']) {
+            window.addEventListener(t, () => { el.style.opacity = '1'; setTimeout(() => { el.style.opacity = '.15'; }, 0); }, true);
+          }
+          el.scrollIntoView({ block: 'center' });
+        }, id);
+        const box = await page.evaluate((id) => { const r = document.getElementById(id).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, id);
+        await page.mouse.click(box[0], box[1]);
+        await wait(150);
+      }
+      eq(await page.evaluate(() => ['t30', 't32'].map((id) => document.getElementById(id).value)), ['', ''], 'opaque only during the click');
       await page.evaluate(() => window.scrollTo(0, 0));
     });
     await test('extension: a real click on a visible field fills it (plan 2)', async () => {
       await page.click('#p1');
-      await wait(50);
+      await wait(150);
       eq(await page.evaluate(() => document.getElementById('p1').value), '1600023');
       await page.evaluate(() => { document.activeElement.blur(); window.scrollTo(0, 0); });
     });
