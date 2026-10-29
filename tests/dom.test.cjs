@@ -78,10 +78,38 @@ async function clickAll(page) {
     await page.mouse.click(at[0], at[1]);
     await wait(150);
     await page.keyboard.press('Escape'); // closes an open select list
+    if (await asking(page)) await confirm(page);
   }
   await wait(150);
 }
 const panelText = (page, sel) => page.evaluate((sel) => document.querySelector('[data-shukatsu-autofill]').shadowRoot.querySelector(sel).textContent, sel);
+// S2: a press on a click-to-fill field only asks; the panel's own 入れる (button.ok) fills it.
+const asking = (page) => page.evaluate(() => { const b = document.querySelector('[data-shukatsu-autofill]').shadowRoot.querySelector('button.ok'); return !!b && b.getClientRects().length > 0; });
+async function confirm(page, cls) {
+  await page.click('pierce/button.' + (cls || 'ok'));
+  await wait(150);
+}
+// The real extension's panel is a closed shadow root that page scripts (and pierce/) cannot
+// reach; DevTools can. Finds the button by class and clicks the middle of its box.
+async function clickClosedPanel(page, cls) {
+  const cdp = await page.target().createCDPSession();
+  const { root } = await cdp.send('DOM.getDocument', { depth: -1, pierce: true });
+  // Frames have panels of their own; the one shown is the one with a box.
+  const found = [];
+  const find = (n) => {
+    if (n.nodeName === 'BUTTON' && (n.attributes || []).some((v, i, a) => i % 2 === 1 && a[i - 1] === 'class' && v.split(' ').includes(cls))) found.push(n);
+    for (const c of [...(n.children || []), ...(n.shadowRoots || []), ...(n.contentDocument ? [n.contentDocument] : [])]) find(c);
+  };
+  find(root);
+  let q = null;
+  for (const n of found) {
+    try { q = (await cdp.send('DOM.getBoxModel', { backendNodeId: n.backendNodeId })).model.content; break; } catch (e) { /* not rendered */ }
+  }
+  if (!q) throw new Error('no shown button.' + cls + ' in ' + found.length + ' panels');
+  await page.mouse.click((q[0] + q[4]) / 2, (q[1] + q[5]) / 2);
+  await cdp.detach();
+  await wait(150);
+}
 
 function startServer() {
   return new Promise((resolve, reject) => {
@@ -173,9 +201,47 @@ async function harnessPage(browser, name, viewport) {
       eq(r, '', 'after focus and synthetic events');
       await page.click('#f9');
       await wait(150);
+      await confirm(page);
       eq(await page.evaluate(() => document.getElementById('f9').value), '1600023', 'after a real click');
       const info = await panelText(page, '.selinfo');
       if (!/郵便番号/.test(info)) throw new Error('panel: ' + info);
+      await page.close();
+    });
+
+    await test('S2: a press only asks; the panel\'s 入れる fills, やめる and synthetic clicks do not', async () => {
+      const page = await harnessPage(browser, 'div.html');
+      await page.click('#f9');
+      await wait(150);
+      eq(await page.evaluate(() => document.getElementById('f9').value), '', 'a press alone');
+      const ask = await panelText(page, '.ask');
+      if (!/郵便番号/.test(ask)) throw new Error('ask: ' + ask);
+      await page.evaluate(() => document.querySelector('[data-shukatsu-autofill]').shadowRoot.querySelector('button.ok').click());
+      await wait(150);
+      eq(await page.evaluate(() => document.getElementById('f9').value), '', 'a synthetic click on 入れる');
+      await confirm(page, 'no');
+      eq(await asking(page), false, 'やめる closes the question');
+      eq(await page.evaluate(() => document.getElementById('f9').value), '', 'after やめる');
+      await page.click('#f9');
+      await wait(150);
+      await confirm(page);
+      eq(await page.evaluate(() => document.getElementById('f9').value), '1600023', 'after 入れる');
+      eq(await asking(page), false, 'question closed after 入れる');
+      await page.close();
+    });
+
+    await test('S2: the question also shows while the panel is collapsed', async () => {
+      const page = await harnessPage(browser, 'div.html', { width: 375, height: 812 });
+      await page.click('#f9');
+      await wait(150);
+      eq(await asking(page), true, 'question visible');
+      const r = await page.evaluate(() => {
+        const root = document.querySelector('[data-shukatsu-autofill]').shadowRoot;
+        const p = root.querySelector('.p');
+        return { small: p.classList.contains('small'), over: p.scrollWidth - p.clientWidth };
+      });
+      eq(r, { small: true, over: 0 });
+      await confirm(page);
+      eq(await page.evaluate(() => document.getElementById('f9').value), '1600023');
       await page.close();
     });
 
@@ -232,6 +298,7 @@ async function harnessPage(browser, name, viewport) {
       await page.evaluate(() => { document.getElementById('tel3').style.opacity = '.15'; });
       await page.click('#tel1');
       await wait(150);
+      await confirm(page);
       eq(await page.evaluate(() => ['tel1', 'tel2', 'tel3'].map((id) => document.getElementById(id).value)), ['090', '1234', '']);
       await page.close();
     });
@@ -284,8 +351,11 @@ async function harnessPage(browser, name, viewport) {
       await page.focus('#addr1');
       await page.keyboard.type('自分で');
       await page.click('#zip1');
+      await wait(150);
+      await confirm(page);
       await page.click('#addr1');
       await wait(150);
+      await confirm(page);
       eq(await page.evaluate(() => ['zip1', 'zip2', 'addr1'].map((id) => document.getElementById(id).value)), ['', '9999', '自分で']);
       await page.close();
     });
@@ -294,6 +364,7 @@ async function harnessPage(browser, name, viewport) {
       const page = await harnessPage(browser, 'table.html');
       await page.click('#zip1');
       await wait(150);
+      await confirm(page);
       eq(await page.evaluate(() => ['zip1', 'zip2', 'pref', 'addr1'].map((id) => document.getElementById(id).value)), ['160', '0023', '', '']);
       await page.close();
     });
@@ -568,6 +639,8 @@ async function harnessPage(browser, name, viewport) {
     await test('extension: a real click on a visible field fills it (plan 2)', async () => {
       await page.click('#p1');
       await wait(150);
+      eq(await page.evaluate(() => document.getElementById('p1').value), '', 'a press alone');
+      await clickClosedPanel(page, 'ok');
       eq(await page.evaluate(() => document.getElementById('p1').value), '1600023');
       await page.evaluate(() => { document.activeElement.blur(); window.scrollTo(0, 0); });
     });

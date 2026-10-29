@@ -40,6 +40,7 @@
     panel: null,
     collapsed: null,
     unseen: 0,           // recognised fields of the form that were dropped as hidden
+    ask: null,           // { f, run } while the panel asks whether to fill a pressed field
   };
 
   // ---- reading the page -------------------------------------------------------------
@@ -588,6 +589,11 @@
     .sum b.act { font-size: 18px; }
     .todo { margin: 4px 0 0; font-size: 13px; }
     .todo:empty { display: none; }
+    .ask { display: none; margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: #ddf4ff; border: 1px solid #54aeff; }
+    .ask.on { display: block; }
+    .asktext { margin: 0; font-size: 14px; font-weight: 700; overflow-wrap: anywhere; }
+    .ask .row { margin-top: 6px; }
+    .ask .ok { background: #0969da; border-color: #0969da; color: #fff; }
     .note { margin: 6px 0 0; color: #59636e; font-size: 12px; }
     details { margin-top: 6px; font-size: 13px; }
     summary { cursor: pointer; color: #0969da; }
@@ -609,7 +615,7 @@
   const DEFAULT_SELINFO = '直したい欄をクリックすると、その欄に入れる項目をここで選べます。';
   const REASON = {
     filled: (f) => '入れた項目: ' + C.SLOTS[f.slot],
-    click: (f) => 'この欄をクリックすると「' + C.SLOTS[f.slot] + '」が入ります。',
+    click: (f) => 'この欄をクリックして、上の「入れる」を押すと「' + C.SLOTS[f.slot] + '」が入ります。',
     choose: (f) => '「' + C.SLOTS[f.slot] + '」は自動では入れません。自分で選んでください。',
     chosen: () => '自分で選んだので、触っていません。',
     unclear: () => 'この欄ははっきり見えていないので、入れていません。',
@@ -664,7 +670,7 @@
     const details = el('details');
     const list = el('ul');
     details.append(el('summary', null, '入れた項目'), list);
-    const note = el('p', { class: 'note' }, '緑の実線は入れた欄、青い点の枠はクリック待ちの欄、茶色の点線は入らなかった欄です。生年月日・住所・電話は、見えない欄に入らないよう、クリックした欄にだけ入れます。送信の前に見直してください。');
+    const note = el('p', { class: 'note' }, '緑の実線は入れた欄、青い点の枠はクリック待ちの欄、茶色の点線は入らなかった欄です。生年月日・住所・電話は、見えない欄に入らないよう、クリックした欄に、ここで「入れる」を押してから入れます。送信の前に見直してください。');
     const sel = el('div', { class: 'sel' });
     const selInfo = el('p', { class: 'selinfo', 'aria-live': 'polite' }, DEFAULT_SELINFO);
     const select = el('select', { 'aria-label': '選んだ欄に入れる項目' });
@@ -684,8 +690,19 @@
     resetRow.append(reset, el('span', null, 'このサイトで選び直した項目を消します'));
     const msg = el('p', { class: 'msg', role: 'status' });
     body.append(sum, todo, nextRow, details, note, sel, resetRow, msg);
-    box.append(hd, body);
+    // The question after a press on a click-to-fill field. Outside .body, so it shows while
+    // the panel is collapsed too.
+    const askBox = el('div', { class: 'ask', role: 'group', 'aria-label': '入れるかの確認' });
+    const askText = el('p', { class: 'asktext', 'aria-live': 'polite' });
+    const askRow = el('div', { class: 'row' });
+    const ok = el('button', { class: 'ok', type: 'button' }, '入れる');
+    const no = el('button', { class: 'no', type: 'button' }, 'やめる');
+    askRow.append(ok, no);
+    askBox.append(askText, askRow);
+    box.append(hd, askBox, body);
     root.append(el('style', null, PANEL_CSS), box);
+    ok.addEventListener('click', trusted(onConfirm));
+    no.addEventListener('click', trusted(closeAsk));
 
     toggle.addEventListener('click', trusted(() => { state.collapsed = !state.collapsed; refreshPanel(); }));
     close.addEventListener('click', trusted(closePanel));
@@ -693,7 +710,7 @@
     select.addEventListener('change', trusted(() => preview(select.value)));
     apply.addEventListener('click', trusted(() => { if (apply.getAttribute('aria-disabled') !== 'true') onPick(select.value); }));
     reset.addEventListener('click', trusted(onReset));
-    return { host, box, short, toggle, sum, todo, next, nextNote, list, selInfo, select, apply, msg };
+    return { host, box, short, toggle, sum, todo, next, nextNote, list, selInfo, select, apply, msg, askBox, askText };
   }
 
   function counts() {
@@ -732,7 +749,7 @@
     parts.forEach(([name, n, a], i) => p.sum.append(i ? '・' + name : name, el('b', a ? { class: 'act' } : null, String(n))));
     if (state.unseen) p.sum.append('（入れていません）');
     p.todo.textContent = [
-      c.click ? '青い点の枠の欄をクリックすると入ります。' : '',
+      c.click ? '青い点の枠の欄をクリックして、出てくる「入れる」を押すと入ります。' : '',
       c.choose ? '性別は自分で選んでください。' : '',
     ].join('');
     const left = c.click + c.choose + c.missed;
@@ -761,11 +778,13 @@
     if (state.panel) state.panel.host.remove();
     state.panel = null;
     state.selected = null;
+    state.ask = null;
     for (const f of state.fields) if (f.status === 'click') { f.status = 'waiting'; mark(f); }
   }
 
   function clearSelection() {
     state.selected = null;
+    closeAsk();
     const p = state.panel;
     if (!p) return;
     p.selInfo.textContent = DEFAULT_SELINFO;
@@ -797,20 +816,15 @@
     return f.els[0] === e.target && inside ? f : null;
   }
 
-  // Where a field sits on the page, so that a field moved between press and fill is noticed.
-  const docRect = (n) => { const r = n.getBoundingClientRect(); return [r.left + scrollX, r.top + scrollY, r.width, r.height]; };
-  const sameRect = (a, b) => a.every((v, i) => Math.abs(v - b[i]) <= 2);
-  // Two frames, so that at least one paint happens between the press and the check.
-  const afterPaint = (fn) => requestAnimationFrame(() => requestAnimationFrame(fn));
-
   // Plan 2: birth, address and phone go only into a field the user pressed, with the other
   // boxes of the same split field (郵便番号 3+4, 電話 3つ). The signal is a real pointer press:
   // el.focus() from the page fires a trusted focusin, so focus is not enough, and only a real
   // press changes the field chosen in the panel (S3).
-  // Each box must be plainly visible (opacity 0.5 and up, not covered) at three moments: when
-  // the fill ran (recorded in f.clear), at the press, and again after a paint (S2). A page's
-  // own listeners run before ours within the same event and can make a faint field opaque just
-  // for that moment; across a paint the user would see it.
+  // A press only asks; the value goes in when the user presses 入れる in our closed panel (S2).
+  // Checking at the moment of a press whether the field is visible cannot be trusted: the
+  // page's own listeners run first and can make a faint field opaque for exactly that moment.
+  // The question names the item in our words, so a press on a decoy that asks for 携帯電話
+  // shows the user what is going on. The visibility checks stay, to refuse plain traps early.
   const onUserPointer = trusted((e) => {
     const f = pressedField(e);
     if (!f) return;
@@ -820,32 +834,45 @@
       if (f.status === 'choose' && e.type === 'click') setTimeout(() => { if (!isEmpty(f)) { f.status = 'chosen'; mark(f); refreshPanel(); select(f); } }, 0);
       return;
     }
-    if (f.status !== 'click') return;
-    const el = f.els[0];
+    if (f.status !== 'click' || e.type !== 'pointerdown') return;
     ghosts = findGhosts();
-    if (!f.clear || !seen(el, 0.5)) { refuse([f]); return; }
-    // A select would open its list on this press and show the old value; it is filled instead.
-    if (f.kind === 'select' && e.type === 'pointerdown') e.preventDefault();
-    const at = docRect(el);
+    if (!f.clear || !seen(f.els[0], 0.5)) { refuse([f]); return; }
     const run = f.run == null ? [f] : state.fields.filter((g) => g.run === f.run && g.status === 'click');
-    for (const g of run) g.status = 'pending';
-    afterPaint(() => {
-      ghosts = findGhosts();
-      const ok = (g) => g.clear && g.els[0].isConnected && seen(g.els[0], 0.5) && (g !== f || sameRect(docRect(el), at));
-      if (!ok(f)) { refuse(run); return; }
-      const good = run.filter(ok);
-      // The user may have typed into a box without clicking it (Tab); as in decisions A and B,
-      // a split field with any box of theirs is left alone whole.
-      if (run.some((g) => !isEmpty(g))) {
-        for (const g of run) { g.status = 'kept'; mark(g); }
-      } else {
-        for (const g of run) { g.status = good.includes(g) ? fillField(g) : 'unclear'; mark(g); }
-      }
-      if (f.kind === 'select') el.focus();
-      refreshPanel();
-      select(f);
-    });
+    ask(f, run);
   });
+
+  function ask(f, run) {
+    const p = state.panel;
+    if (!p) return;
+    state.ask = { f, run };
+    // A split field asks for the whole item: postal1 + postal2 is 郵便番号, birthYear… is 生年月日.
+    const slot = run.length > 1 ? f.slot.replace(/[123]$|(Year|Month|Day)$/, '') : f.slot;
+    p.askText.textContent = '「' + (C.SLOTS[slot] || C.SLOTS[f.slot]) + '」を入れます' + (run.length > 1 ? '（' + run.length + 'つの欄）' : '') + '。';
+    p.askBox.classList.add('on');
+  }
+  function closeAsk() {
+    state.ask = null;
+    if (state.panel) state.panel.askBox.classList.remove('on');
+  }
+
+  // 入れる in the question: checked again, then filled.
+  function onConfirm() {
+    const a = state.ask;
+    closeAsk();
+    if (!a || a.f.status !== 'click') return;
+    ghosts = findGhosts();
+    const ok = (g) => g.status === 'click' && g.clear && g.els[0].isConnected && seen(g.els[0], 0.5);
+    if (!ok(a.f)) { refuse(a.run); return; }
+    // The user may have typed into a box without clicking it (Tab); as in decisions A and B,
+    // a split field with any box of theirs is left alone whole.
+    if (a.run.some((g) => !isEmpty(g))) {
+      for (const g of a.run) { g.status = 'kept'; mark(g); }
+    } else {
+      for (const g of a.run) { g.status = ok(g) ? fillField(g) : 'unclear'; mark(g); }
+    }
+    refreshPanel();
+    select(a.f);
+  }
 
   function refuse(fields) {
     for (const g of fields) { g.status = 'unclear'; mark(g); }
