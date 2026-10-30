@@ -85,13 +85,21 @@ async function clickAll(page) {
 const panelText = (page, sel) => page.evaluate((sel) => document.querySelector('[data-shukatsu-autofill]').shadowRoot.querySelector(sel).textContent, sel);
 // S2: a press on a click-to-fill field only asks; the panel's own 入れる (button.ok) fills it.
 const asking = (page) => page.evaluate(() => { const b = document.querySelector('[data-shukatsu-autofill]').shadowRoot.querySelector('button.ok'); return !!b && b.getClientRects().length > 0; });
+// P1: 入れる is taken only once the question has been on screen for a moment.
+const ASK_WAIT = 800;
 async function confirm(page, cls) {
+  if (!cls || cls === 'ok') await wait(ASK_WAIT);
   await page.click('pierce/button.' + (cls || 'ok'));
   await wait(150);
 }
+const shadow = (page, fn, arg) => page.evaluate((src, arg) => (0, eval)(src)(document.querySelector('[data-shukatsu-autofill]').shadowRoot, arg), fn.toString(), arg);
+const rectOf = (page, sel) => shadow(page, (root, sel) => { const r = root.querySelector(sel).getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); }, sel);
+// A white box over the whole window that lets clicks through to what is under it.
+const COVER = () => { const d = document.createElement('div'); d.id = 'cover'; d.style.cssText = 'position:fixed;inset:0;background:#fff;pointer-events:none;z-index:2147483647'; document.documentElement.append(d); };
 // The real extension's panel is a closed shadow root that page scripts (and pierce/) cannot
 // reach; DevTools can. Finds the button by class and clicks the middle of its box.
 async function clickClosedPanel(page, cls) {
+  if (cls === 'ok') await wait(ASK_WAIT);
   const cdp = await page.target().createCDPSession();
   const { root } = await cdp.send('DOM.getDocument', { depth: -1, pierce: true });
   // Frames have panels of their own; the one shown is the one with a box.
@@ -237,6 +245,112 @@ async function harnessPage(browser, name, viewport) {
       eq(await page.evaluate(() => document.getElementById('f9').value), '1600023', 'after 入れる');
       eq(await asking(page), false, 'question closed after 入れる');
       await page.close();
+    });
+
+    await test('P1: 入れる pressed right after the question appears does nothing (a double click)', async () => {
+      const page = await harnessPage(browser, 'div.html');
+      await page.click('#f9');
+      await wait(80);
+      await page.click('pierce/button.ok');
+      await wait(150);
+      eq(await page.evaluate(() => document.getElementById('f9').value), '', 'too soon');
+      eq(await asking(page), true, 'the question stays');
+      await confirm(page);
+      eq(await page.evaluate(() => document.getElementById('f9').value), '1600023', 'after a moment');
+      await page.close();
+    });
+
+    await test('P1: a page box over the question that lets clicks through stops 入れる', async () => {
+      const page = await harnessPage(browser, 'div.html');
+      await page.click('#f9');
+      await wait(ASK_WAIT);
+      await page.evaluate(COVER);
+      await wait(50);
+      const r = await rectOf(page, 'button.ok');
+      await page.mouse.click(r[0] + r[2] / 2, r[1] + r[3] / 2);
+      await wait(150);
+      eq(await page.evaluate(() => document.getElementById('f9').value), '', 'covered');
+      await page.evaluate(() => document.getElementById('cover').remove());
+      await confirm(page);
+      eq(await page.evaluate(() => document.getElementById('f9').value), '1600023', 'uncovered');
+      await page.close();
+    });
+
+    await test('P1: page CSS on our host cannot move, scale or turn the question', async () => {
+      const page = await harnessPage(browser, 'div.html');
+      await page.click('#f9');
+      await wait(150);
+      const before = await rectOf(page, 'button.ok');
+      await page.evaluate(() => {
+        const st = document.createElement('style');
+        st.textContent = '[data-shukatsu-autofill]{translate:300px 200px!important;scale:2!important;rotate:90deg!important;zoom:2!important;transform:translateX(-500px)!important;contain:paint!important}';
+        document.head.append(st);
+      });
+      await wait(50);
+      eq(await rectOf(page, 'button.ok'), before);
+      await page.close();
+    });
+
+    await test('P1/Q2: a press elsewhere or on another field closes the question', async () => {
+      const page = await harnessPage(browser, 'div.html');
+      await page.click('#f9');
+      await wait(150);
+      await page.click('#f7');
+      await wait(150);
+      eq(await asking(page), false, 'another field');
+      await page.click('#f9');
+      await wait(150);
+      await page.click('h1');
+      await wait(150);
+      eq(await asking(page), false, 'elsewhere');
+      // 次へ is a press in our panel, so only the change of the chosen field can close it.
+      await page.click('#f9');
+      await wait(150);
+      await page.click('pierce/button.next');
+      await wait(150);
+      eq(await asking(page), false, '次へ');
+      await page.close();
+    });
+
+    await test('Q1: the item chooser\'s button is 覚える, not a second 入れる', async () => {
+      const page = await harnessPage(browser, 'div.html');
+      eq((await panelText(page, 'button.apply')).trim(), '覚える');
+      await page.close();
+    });
+
+    await test('Q3: the question appears next to the pressed field; the panel keeps its size', async () => {
+      const page = await harnessPage(browser, 'variants.html', { width: 1440, height: 900 });
+      const h0 = (await rectOf(page, '.p'))[3];
+      await page.click('#zip');
+      await wait(150);
+      const f = await page.evaluate(() => { const r = document.getElementById('zip').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; });
+      const a = await rectOf(page, '.ask');
+      const gapX = Math.max(0, a[0] - (f[0] + f[2]), f[0] - (a[0] + a[2]));
+      const gapY = Math.max(0, a[1] - (f[1] + f[3]), f[1] - (a[1] + a[3]));
+      if (gapX > 40 || gapY > 40) throw new Error('far from the field: field ' + f + ' question ' + a);
+      eq((await rectOf(page, '.p'))[3], h0, 'panel height');
+      await confirm(page);
+      const done = await panelText(page, '.ask');
+      if (!/入れました/.test(done)) throw new Error('after 入れる: ' + done);
+      await page.close();
+    });
+
+    await test('Q4/P3: one name for a split item, no "上の" in reasons, a hint to cancel', async () => {
+      const page = await harnessPage(browser, 'table.html');
+      await page.click('#by');
+      await wait(150);
+      await page.keyboard.press('Escape');
+      const ask = await panelText(page, '.ask');
+      const info = await panelText(page, '.selinfo');
+      if (!/「生年月日」/.test(ask) || /（年）/.test(ask)) throw new Error('ask: ' + ask);
+      if (!/見出しと違う/.test(ask)) throw new Error('no hint: ' + ask);
+      if (!/生年月日/.test(info) || /（年）/.test(info)) throw new Error('selinfo: ' + info);
+      await page.close();
+      const p2 = await harnessPage(browser, 'tricky.html');
+      await p2.click('pierce/button.next');
+      const info2 = await panelText(p2, '.selinfo');
+      if (/上の/.test(info2)) throw new Error('next: ' + info2);
+      await p2.close();
     });
 
     await test('S2: the question also shows while the panel is collapsed', async () => {
@@ -645,6 +759,14 @@ async function harnessPage(browser, name, viewport) {
       }
       eq(await page.evaluate(() => ['t30', 't32'].map((id) => document.getElementById(id).value)), ['', ''], 'opaque only during the click');
       await page.evaluate(() => window.scrollTo(0, 0));
+    });
+    await test('extension: a page box over the closed panel\'s question stops 入れる (P1)', async () => {
+      await page.click('#p1');
+      await wait(150);
+      await page.evaluate(COVER);
+      await clickClosedPanel(page, 'ok');
+      eq(await page.evaluate(() => document.getElementById('p1').value), '', 'covered');
+      await page.evaluate(() => document.getElementById('cover').remove());
     });
     await test('extension: a real click on a visible field fills it (plan 2)', async () => {
       await page.click('#p1');

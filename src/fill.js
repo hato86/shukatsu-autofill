@@ -194,7 +194,7 @@
   let ghosts = [];
   function findGhosts() {
     const out = [];
-    for (const n of document.body ? document.body.querySelectorAll('*') : []) {
+    for (const n of document.documentElement.querySelectorAll('body *, html > :not(head):not(body)')) {
       const cs = getComputedStyle(n);
       if (cs.pointerEvents !== 'none' || cs.visibility !== 'visible' || Number(cs.opacity) < 0.5) continue;
       if (parseInt(cs.zIndex, 10) < 0) continue;
@@ -595,11 +595,18 @@
     .sum b.act { font-size: 18px; }
     .todo { margin: 4px 0 0; font-size: 13px; }
     .todo:empty { display: none; }
-    .ask { display: none; margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: #ddf4ff; border: 1px solid #54aeff; }
+    .ask { display: none; position: fixed; left: 0; top: 0; z-index: 2147483647; width: 280px; max-width: calc(100vw - 16px);
+      box-sizing: border-box; padding: 8px 10px; border-radius: 8px; background: #ddf4ff; border: 1px solid #54aeff; color: #1f2328;
+      box-shadow: 0 4px 12px rgba(0,0,0,.18); pointer-events: auto;
+      font: 14px/1.5 system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Yu Gothic UI", sans-serif; }
     .ask.on { display: block; }
+    .askttl { margin: 0; font-size: 12px; color: #59636e; }
     .asktext { margin: 0; font-size: 14px; font-weight: 700; overflow-wrap: anywhere; }
+    .askhint { margin: 2px 0 0; font-size: 12px; color: #59636e; }
+    .askhint:empty { display: none; }
     .ask .row { margin-top: 6px; }
     .ask .ok { background: #0969da; border-color: #0969da; color: #fff; }
+    .ask.done .row { display: none; }
     .note { margin: 6px 0 0; color: #59636e; font-size: 12px; }
     details { margin-top: 6px; font-size: 13px; }
     summary { cursor: pointer; color: #0969da; }
@@ -621,7 +628,7 @@
   const DEFAULT_SELINFO = '直したい欄をクリックすると、その欄に入れる項目をここで選べます。';
   const REASON = {
     filled: (f) => '入れた項目: ' + C.SLOTS[f.slot],
-    click: (f) => 'この欄をクリックして、上の「入れる」を押すと「' + C.SLOTS[f.slot] + '」が入ります。',
+    click: (f) => 'この欄をクリックすると、「' + itemName(f.slot) + '」を入れるか聞きます。',
     choose: (f) => '「' + C.SLOTS[f.slot] + '」は自動では入れません。自分で選んでください。',
     chosen: () => '自分で選んだので、触っていません。',
     unclear: () => 'この欄ははっきり見えていないので、入れていません。',
@@ -646,7 +653,12 @@
   // The host element sits in the page's DOM, so page CSS can style it. Inline !important
   // pins it to a zero-size box: the page cannot hide it, or blow it up into a cover over
   // its own trap fields. The visible panel (.p) lives in the closed root, out of reach.
+  // `all` comes first and resets every property; the ones after it are set on top. translate,
+  // scale, rotate, zoom and contain are named again so that the question cannot be moved
+  // under the cursor, or trapped in a box, by the page's CSS (P1).
   const HOST_STYLE = {
+    all: 'initial', translate: 'none', scale: 'none', rotate: 'none', zoom: '1', contain: 'none',
+    'content-visibility': 'visible', 'mix-blend-mode': 'normal', 'backdrop-filter': 'none', perspective: 'none',
     display: 'block', position: 'fixed', top: 'auto', left: 'auto', right: '0', bottom: '0',
     width: '0', height: '0', margin: '0', padding: '0', border: '0', background: 'transparent',
     transform: 'none', filter: 'none', opacity: '1', visibility: 'visible', 'clip-path': 'none',
@@ -676,7 +688,7 @@
     const details = el('details');
     const list = el('ul');
     details.append(el('summary', null, '入れた項目'), list);
-    const note = el('p', { class: 'note' }, '緑の実線は入れた欄、青い点の枠はクリック待ちの欄、茶色の点線は入らなかった欄です。生年月日・住所・電話は、見えない欄に入らないよう、クリックした欄に、ここで「入れる」を押してから入れます。送信の前に見直してください。');
+    const note = el('p', { class: 'note' }, '緑の実線は入れた欄、青い点の枠はクリック待ちの欄、茶色の点線は入らなかった欄です。生年月日・住所・電話は、見えない欄に入らないよう、聞いてから入れます。送信の前に見直してください。');
     const sel = el('div', { class: 'sel' });
     const selInfo = el('p', { class: 'selinfo', 'aria-live': 'polite' }, DEFAULT_SELINFO);
     const select = el('select', { 'aria-label': '選んだ欄に入れる項目' });
@@ -687,7 +699,7 @@
     // Choosing only previews; nothing goes into the page until 入れる is pressed. Moving
     // through the list with arrow keys fires change for every item passed.
     const applyRow = el('div', { class: 'row' });
-    const apply = el('button', { class: 'apply', type: 'button', 'aria-disabled': 'true' }, '入れる');
+    const apply = el('button', { class: 'apply', type: 'button', 'aria-disabled': 'true' }, '覚える');
     const applyNote = el('span', null, '選んだ項目をこの欄に入れて、このサイト用に覚えます');
     applyRow.append(apply, applyNote);
     sel.append(selInfo, select, applyRow);
@@ -698,17 +710,20 @@
     body.append(sum, todo, nextRow, details, note, sel, resetRow, msg);
     // The question after a press on a click-to-fill field. Outside .body, so it shows while
     // the panel is collapsed too.
-    const askBox = el('div', { class: 'ask', role: 'group', 'aria-label': '入れるかの確認' });
+    const askBox = el('div', { class: 'ask', role: 'group', 'aria-label': '就活オートフィルの確認' });
     const askText = el('p', { class: 'asktext', 'aria-live': 'polite' });
+    const askHint = el('p', { class: 'askhint' });
     const askRow = el('div', { class: 'row' });
     const ok = el('button', { class: 'ok', type: 'button' }, '入れる');
     const no = el('button', { class: 'no', type: 'button' }, 'やめる');
     askRow.append(ok, no);
-    askBox.append(askText, askRow);
-    box.append(hd, askBox, body);
-    root.append(el('style', null, PANEL_CSS), box);
+    askBox.append(el('p', { class: 'askttl' }, '就活オートフィル'), askText, askHint, askRow);
+    box.append(hd, body);
+    root.append(el('style', null, PANEL_CSS), box, askBox);
+    ok.addEventListener('pointerdown', trusted(() => { if (state.ask) state.ask.downAt = performance.now(); }));
     ok.addEventListener('click', trusted(onConfirm));
     no.addEventListener('click', trusted(closeAsk));
+    watchAsk(askBox);
 
     toggle.addEventListener('click', trusted(() => { state.collapsed = !state.collapsed; refreshPanel(); }));
     close.addEventListener('click', trusted(closePanel));
@@ -716,7 +731,7 @@
     select.addEventListener('change', trusted(() => preview(select.value)));
     apply.addEventListener('click', trusted(() => { if (apply.getAttribute('aria-disabled') !== 'true') onPick(select.value); }));
     reset.addEventListener('click', trusted(onReset));
-    return { host, box, short, toggle, sum, todo, next, nextNote, list, selInfo, select, apply, msg, askBox, askText };
+    return { host, box, short, toggle, sum, todo, next, nextNote, list, selInfo, select, apply, msg, askBox, askText, askHint, ok };
   }
 
   function counts() {
@@ -755,7 +770,7 @@
     parts.forEach(([name, n, a], i) => p.sum.append(i ? '・' + name : name, el('b', a ? { class: 'act' } : null, String(n))));
     if (state.unseen) p.sum.append('（入れていません）');
     p.todo.textContent = [
-      c.click ? '青い点の枠の欄をクリックして、出てくる「入れる」を押すと入ります。' : '',
+      c.click ? '青い点の枠の欄をクリックすると、入れるか聞きます。' : '',
       c.choose ? '性別は自分で選んでください。' : '',
     ].join('');
     const left = c.click + c.choose + c.missed;
@@ -832,6 +847,9 @@
   // The question names the item in our words, so a press on a decoy that asks for 携帯電話
   // shows the user what is going on. The visibility checks stay, to refuse plain traps early.
   const onUserPointer = trusted((e) => {
+    // A press anywhere but on the asked field or on our panel (the host, from outside) closes
+    // the question, so it cannot wait for a later click.
+    if (e.type === 'pointerdown' && state.ask && state.panel && e.target !== state.panel.host && !state.ask.f.els.includes(e.target)) closeAsk();
     const f = pressedField(e);
     if (!f) return;
     if (e.type === 'pointerdown') select(f);
@@ -847,28 +865,95 @@
     ask(f, run);
   });
 
+  // The item a click-to-fill field takes, by one name: postal1 + postal2 is 郵便番号,
+  // birthYear… is 生年月日.
+  const itemName = (slot) => C.SLOTS[String(slot).replace(/[123]$|(Year|Month|Day)$/, '')] || C.SLOTS[slot];
+
+  // P1: 入れる is a click in our closed panel, but a page can still lay a box that lets clicks
+  // through over the question, move it under the cursor with CSS, or have a double click land
+  // on it. So besides a real click, 入れる needs: the press on it began ASK_DELAY after the
+  // question appeared or last moved; the browser's own occlusion tracking (IntersectionObserver
+  // with trackVisibility) has seen the question unobstructed for that long; no box that lets
+  // clicks through lies over the button now; and the question is where we put it.
+  const ASK_DELAY = 600;
+  let askIO = null, askSeenSince = 0;
+  function watchAsk(box) {
+    try {
+      askIO = new IntersectionObserver((entries) => {
+        for (const en of entries) {
+          const vis = en.isVisible === undefined ? en.isIntersecting : en.isVisible;
+          askSeenSince = vis ? (askSeenSince || performance.now()) : 0;
+        }
+      }, { trackVisibility: true, delay: 100 });
+      askIO.observe(box);
+    } catch (err) { askIO = null; }
+  }
+
   function ask(f, run) {
     const p = state.panel;
     if (!p) return;
-    state.ask = { f, run };
-    // A split field asks for the whole item: postal1 + postal2 is 郵便番号, birthYear… is 生年月日.
-    const slot = run.length > 1 ? f.slot.replace(/[123]$|(Year|Month|Day)$/, '') : f.slot;
-    p.askText.textContent = '「' + (C.SLOTS[slot] || C.SLOTS[f.slot]) + '」を入れます' + (run.length > 1 ? '（' + run.length + 'つの欄）' : '') + '。';
+    clearTimeout(state.askDoneTimer);
+    state.ask = { f, run, shownAt: performance.now(), downAt: 0, pos: null };
+    p.askText.textContent = '「' + itemName(f.slot) + '」を入れます' + (run.length > 1 ? '（' + run.length + 'つの欄）' : '') + '。';
+    p.askHint.textContent = '画面の見出しと違うときは「やめる」を押してください。';
+    p.askBox.classList.remove('done');
     p.askBox.classList.add('on');
-  }
-  function closeAsk() {
-    state.ask = null;
-    if (state.panel) state.panel.askBox.classList.remove('on');
+    placeAsk();
+    addEventListener('scroll', placeAsk, true);
+    addEventListener('resize', placeAsk);
   }
 
-  // 入れる in the question: checked again, then filled.
-  function onConfirm() {
-    const a = state.ask;
-    closeAsk();
-    if (!a || a.f.status !== 'click') return;
+  // Q3: next to the pressed field (to its right, else below or above), not in the panel.
+  // Moving it starts the wait again, so a page cannot scroll it under the cursor.
+  function placeAsk() {
+    const a = state.ask, p = state.panel;
+    if (!a || !p) return;
+    // Around all the boxes of the item, so the question covers none of them (3+4, 年月日).
+    const rs = a.run.map((g) => g.els[0].getBoundingClientRect());
+    const r = { left: Math.min(...rs.map((x) => x.left)), right: Math.max(...rs.map((x) => x.right)), top: Math.min(...rs.map((x) => x.top)), bottom: Math.max(...rs.map((x) => x.bottom)) };
+    r.height = r.bottom - r.top;
+    const box = p.askBox;
+    const w = box.offsetWidth, h = box.offsetHeight, m = 8;
+    let left, top;
+    if (r.right + m + w <= innerWidth - m) { left = r.right + m; top = r.top + r.height / 2 - h / 2; }
+    else { left = r.left; top = r.bottom + m + h <= innerHeight - m ? r.bottom + m : r.top - m - h; }
+    left = Math.round(Math.min(Math.max(left, m), innerWidth - w - m));
+    top = Math.round(Math.min(Math.max(top, m), innerHeight - h - m));
+    box.style.left = left + 'px';
+    box.style.top = top + 'px';
+    if (!a.pos || a.pos[0] !== left || a.pos[1] !== top) a.shownAt = performance.now();
+    a.pos = [left, top];
+  }
+
+  function closeAsk() {
+    state.ask = null;
+    removeEventListener('scroll', placeAsk, true);
+    removeEventListener('resize', placeAsk);
+    if (state.panel) state.panel.askBox.classList.remove('on', 'done');
+  }
+
+  function onConfirm(e) {
+    const a = state.ask, p = state.panel;
+    if (!a || !p) return;
+    const now = performance.now();
+    // A key press on the focused button has no pointer press; the key press is the moment.
+    const pressedAt = e.detail > 0 ? a.downAt : now;
+    const settled = pressedAt - a.shownAt >= ASK_DELAY;
+    const seenLong = askIO ? askSeenSince > 0 && pressedAt - askSeenSince >= ASK_DELAY - 150 : true;
     ghosts = findGhosts();
+    const r = p.ok.getBoundingClientRect();
+    const covered = [[0.5, 0.5], [0.2, 0.5], [0.8, 0.5]].some(([fx, fy]) => ghostAt(r.left + r.width * fx, r.top + r.height * fy, p.host));
+    const q = p.askBox.getBoundingClientRect();
+    const inPlace = !!a.pos && Math.abs(q.left - a.pos[0]) <= 2 && Math.abs(q.top - a.pos[1]) <= 2;
+    if (!settled || !seenLong || covered || !inPlace) {
+      p.askHint.textContent = '確かめてから、もう一度押してください。';
+      a.shownAt = now;
+      return;
+    }
+    const f = a.f;
+    if (f.status !== 'click') { closeAsk(); return; }
     const ok = (g) => g.status === 'click' && g.clear && g.els[0].isConnected && seen(g.els[0], 0.5);
-    if (!ok(a.f)) { refuse(a.run); return; }
+    if (!ok(f)) { closeAsk(); refuse(a.run); return; }
     // The user may have typed into a box without clicking it (Tab); as in decisions A and B,
     // a split field with any box of theirs is left alone whole.
     if (a.run.some((g) => !isEmpty(g))) {
@@ -877,7 +962,13 @@
       for (const g of a.run) { g.status = ok(g) ? fillField(g) : 'unclear'; mark(g); }
     }
     refreshPanel();
-    select(a.f);
+    select(f);
+    // Says what went in for a moment, where the user is looking.
+    state.ask = null;
+    p.askText.textContent = '「' + itemName(f.slot) + '」を入れました。';
+    p.askHint.textContent = '';
+    p.askBox.classList.add('done');
+    state.askDoneTimer = setTimeout(() => { if (!state.ask) closeAsk(); }, 1200);
   }
 
   function refuse(fields) {
@@ -889,24 +980,27 @@
 
   const fieldLabel = (f) => clean([f.clues.near, f.clues.own || f.clues.before].join(' ')).slice(0, 40) || '見出しのない欄';
 
+  // P3: the heading is the page's own text, and says so.
   function select(f) {
     const p = state.panel;
     if (!f || !p) return;
+    if (state.ask && state.ask.f !== f) closeAsk();
     state.selected = f;
-    p.selInfo.textContent = '選んだ欄: ' + fieldLabel(f) + '\n' + (REASON[f.status] ? REASON[f.status](f) : '');
+    p.selInfo.textContent = '選んだ欄（ページの見出し）: ' + fieldLabel(f) + '\n' + (REASON[f.status] ? REASON[f.status](f) : '');
     p.select.disabled = false;
     const map = hasOwn(state.sites, state.host) ? state.sites[state.host] : {};
     p.select.value = hasOwn(map, f.key) ? map[f.key] : '';
     p.apply.setAttribute('aria-disabled', 'true');
   }
 
-  // A choice in the list only says what 入れる would do; the field is not touched.
+  // A choice in the list only says what 覚える would do; the field is not touched.
   function preview(value) {
     const f = state.selected;
     const p = state.panel;
     if (!f || !p) return;
+    closeAsk();
     const what = value === 'skip' ? '何も入れない' : value ? '「' + C.SLOTS[value] + '」を入れる' : '自動の判定に戻す';
-    p.selInfo.textContent = '選んだ欄: ' + fieldLabel(f) + '\n「入れる」を押すと、' + what + '。';
+    p.selInfo.textContent = '選んだ欄（ページの見出し）: ' + fieldLabel(f) + '\n「覚える」を押すと、' + what + '。';
     p.apply.setAttribute('aria-disabled', 'false');
   }
 
