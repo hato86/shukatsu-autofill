@@ -276,6 +276,23 @@ async function harnessPage(browser, name, viewport) {
       await page.close();
     });
 
+    // A faint box is below findGhosts' 0.5 opacity; only the browser's occlusion tracking (IO v2) sees it.
+    await test('P1: a faint page box (opacity .3) over the question also stops 入れる', async () => {
+      const page = await harnessPage(browser, 'div.html');
+      await page.click('#f9');
+      await wait(150);
+      await page.evaluate(() => { { const d = document.createElement('div'); d.id = 'cover'; d.style.cssText = 'position:fixed;inset:0;background:#fff;opacity:.3;pointer-events:none;z-index:2147483647'; document.documentElement.append(d); } });
+      await wait(ASK_WAIT);
+      const r = await rectOf(page, 'button.ok');
+      await page.mouse.click(r[0] + r[2] / 2, r[1] + r[3] / 2);
+      await wait(150);
+      eq(await page.evaluate(() => document.getElementById('f9').value), '', 'faintly covered');
+      await page.evaluate(() => document.getElementById('cover').remove());
+      await confirm(page);
+      eq(await page.evaluate(() => document.getElementById('f9').value), '1600023', 'uncovered');
+      await page.close();
+    });
+
     await test('P1: page CSS on our host cannot move, scale or turn the question', async () => {
       const page = await harnessPage(browser, 'div.html');
       await page.click('#f9');
