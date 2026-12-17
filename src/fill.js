@@ -20,7 +20,7 @@
   // extension `chrome` is the isolated world's own object, which a page cannot change.
   const TEST = !!(globalThis.chrome && globalThis.chrome.__fake === true);
 
-  const TEXT_TYPES = ['', 'text', 'email', 'tel', 'number', 'date', 'month'];
+  const TEXT_TYPES = ['', 'text', 'email', 'tel', 'url', 'number', 'date', 'month'];
   const CONTROL = 'input, select, textarea, [role="radio"], [role="checkbox"], [role="listbox"]';
   const VISIBLE_CONTROL = 'input:not([type="hidden"]), select, textarea, [role="radio"], [role="checkbox"], [role="listbox"]';
   const MAX_ROW_TEXT = 40;
@@ -208,7 +208,7 @@
     };
     let res = probe();
     // Off screen, or scrolled out of a scroll box (a modal, a long terms box): bring it in view.
-    if (res.onScreen < 3 || res.hit < 3) {
+    if (res.onScreen === 0 || res.hit < Math.min(3, res.onScreen)) {
       // Remember every scroll position scrollIntoView may change, then put them back.
       const saved = [];
       for (let n = parentOf(el); n; n = parentOf(n)) if (n.scrollTop || n.scrollLeft || n.scrollHeight > n.clientHeight || n.scrollWidth > n.clientWidth) saved.push([n, n.scrollLeft, n.scrollTop]);
@@ -218,7 +218,7 @@
       for (const [n, l, t] of saved) { n.scrollLeft = l; n.scrollTop = t; }
       window.scrollTo({ left: sx, top: sy, behavior: 'instant' });
     }
-    return res.onScreen < 3 || res.hit < 3;
+    return res.onScreen === 0 || res.hit < Math.min(3, res.onScreen);
   }
 
   function isBlankCover(top, host) {
@@ -367,7 +367,7 @@
   }
 
   const HEADING_TAG = /^(TH|DT|LEGEND|LABEL|H[1-6])$/;
-  const BLOCK_SIB = /^(DIV|P|H[1-6]|DT|LEGEND|HEADER)$/;
+  const BLOCK_SIB = /^(DIV|P|H[1-6]|DT|LEGEND|HEADER|LABEL|SPAN|STRONG|B|EM)$/;
   const PUNCT_ONLY = /^[\s\-－ー〜~・/／:：*※()（）]+$/;
   // Real sites often place notes or examples inside <th>/<dt> or heading divs (> 40 chars).
   // Keep explicit headings up to 120 chars and generic siblings up to 100 chars (or their first short child).

@@ -456,6 +456,16 @@ test('single-cell sub-field priority, 4-box kanji+kana refineNames, no-space nam
   assert.equal(val('fullName', { text: '氏名（半角スペース）' }), '山田 太郎');
   assert.equal(val('fullNameRoma', { text: 'ローマ字（すべて大文字で入力）' }), 'YAMADA TARO');
 });
+test('new job-hunting fields (station, lab, research, github) and type=number hyphen suppression', () => {
+  assert.equal(base({ row: '最寄駅' }), 'nearestStation');
+  assert.equal(base({ row: '所属研究室・ゼミ' }), 'lab');
+  assert.equal(base({ row: '指導教員 氏名' }), null);
+  assert.equal(base({ row: 'ご自身の専門分野や研究テーマについて、簡単に教えてください' }), 'research');
+  assert.equal(base({ row: 'GitHub URL' }), 'github');
+  assert.equal(base({ row: 'ポートフォリオサイト' }), 'github');
+  assert.equal(C.valueFor('postal', { postal: '160-0023' }, { type: 'number', placeholder: '123-4567' }), '1600023');
+  assert.equal(C.valueFor('telMobile', { telMobile: '090-1234-5678' }, { type: 'number', text: 'ハイフンあり' }), '09012345678');
+});
 
 console.log(passed + ' passed, ' + failures.length + ' failed');
 if (failures.length) { console.log(failures.map((f) => '  x ' + f).join('\n')); process.exit(1); }

@@ -29,13 +29,17 @@
     { key: 'street', label: '町名・番地', section: '現住所', example: '西新宿1-2-3' },
     { key: 'building', label: '建物名・部屋番号', section: '現住所', example: 'ハイツ西新宿101' },
     { key: 'addressKana', label: '住所（カナ）', section: '現住所', example: 'トウキョウトシンジュククニシシンジュク' },
+    { key: 'nearestStation', label: '最寄駅', section: '現住所', example: '新宿駅' },
     { key: 'university', label: '大学名', section: '学歴', example: '〇〇大学' },
     { key: 'schoolType', label: '学校種別', section: '学歴', options: ['', '大学', '大学院（修士）', '大学院（博士）', '高等専門学校', '短期大学', '専門学校'] },
     { key: 'faculty', label: '学部', section: '学歴', example: '工学部' },
     { key: 'department', label: '学科・専攻', section: '学歴', example: '情報工学科' },
+    { key: 'lab', label: '研究室・ゼミ', section: '学歴', example: '〇〇研究室' },
+    { key: 'research', label: '研究テーマ・専門分野', section: '学歴', example: '情報科学（機械学習など）' },
     { key: 'grade', label: '学年', section: '学歴', options: ['', '学部1年', '学部2年', '学部3年', '学部4年', '修士1年', '修士2年', '博士1年', '博士2年', '博士3年', '高専4年', '高専5年'] },
     { key: 'bunri', label: '文理', section: '学歴', options: ['', '文系', '理系'] },
     { key: 'grad', label: '卒業予定', section: '学歴', type: 'month' },
+    { key: 'github', label: 'GitHub / ポートフォリオURL', section: '連絡先', type: 'url', example: 'https://github.com/username' },
     { key: 'homePostal', label: '郵便番号', section: '帰省先', example: '530-0001' },
     { key: 'homePref', label: '都道府県', section: '帰省先', options: [''].concat(PREFS) },
     { key: 'homeCity', label: '市区町村', section: '帰省先', example: '大阪市北区' },
@@ -53,14 +57,15 @@
     fullNameRoma: 'ローマ字（まとめて）', lastNameRoma: '姓（ローマ字）', firstNameRoma: '名（ローマ字）',
     birth: '生年月日', birthYear: '生年月日（年）', birthMonth: '生年月日（月）', birthDay: '生年月日（日）',
     gender: '性別',
-    email: 'メール', emailConfirm: 'メール（確認用）', email2: 'サブのメール',
+    email: 'メール', emailConfirm: 'メール（確認用）', email2: 'サブのメール', github: 'GitHub / ポートフォリオURL',
     telMobile: '携帯電話', telMobile1: '携帯電話（1つ目）', telMobile2: '携帯電話（2つ目）', telMobile3: '携帯電話（3つ目）',
     telHome: '自宅電話', telHome1: '自宅電話（1つ目）', telHome2: '自宅電話（2つ目）', telHome3: '自宅電話（3つ目）',
     postal: '郵便番号', postal1: '郵便番号（前3桁）', postal2: '郵便番号（後4桁）',
     pref: '都道府県', city: '市区町村', street: '町名・番地', building: '建物名・部屋番号',
     cityStreet: '市区町村と番地', cityRest: '市区町村以下（まとめて）', streetBuilding: '番地と建物名', prefCityStreet: '都道府県から番地まで',
-    address: '住所（まとめて）', addressKana: '住所（カナ）',
+    address: '住所（まとめて）', addressKana: '住所（カナ）', nearestStation: '最寄駅',
     university: '大学名', schoolType: '学校種別', faculty: '学部', department: '学科・専攻', facultyDepartment: '学部・学科（まとめて）',
+    lab: '研究室・ゼミ', research: '研究テーマ・専門分野',
     grade: '学年', bunri: '文理', grad: '卒業予定', gradYear: '卒業予定（年）', gradMonth: '卒業予定（月）',
     homePostal: '帰省先 郵便番号', homePostal1: '帰省先 郵便番号（前3桁）', homePostal2: '帰省先 郵便番号（後4桁）',
     homePref: '帰省先 都道府県', homeCity: '帰省先 市区町村', homeStreet: '帰省先 町名・番地',
@@ -151,6 +156,8 @@
     const r = (base, part) => ({ base: base, part: part || null });
     const H = (name) => (home ? 'home' + name[0].toUpperCase() + name.slice(1) : name);
 
+    if (has(/github|ギットハブ|ポートフォリオ|portfolio/, t)) return r('github');
+    if (has(/最寄|最寄り|nearest ?station/, t)) return r('nearestStation');
     if (has(/メール|mail/, t)) {
       if (has(/確認|再入力|もう一度|confirm|again|retype|verify|(^| )conf( |$)/, all)) return r('emailConfirm');
       if (has(/サブ|予備|第2|携帯|スマ|sub|mobile|keitai|mail ?2/, all)) return r('email2');
@@ -180,6 +187,8 @@
     if (has(/文理|文系|理系|bunri/, t)) return r('bunri');
     if (has(/学校(区分|種別|の種類)|(最終)?学歴区分/, t)) return r('schoolType');
     if (has(/(^| )(在籍)?学年( |$)|grade/, t)) return r('grade');
+    if (has(/研究(テーマ|内容|概要|課題|領域)|専門分野|専攻分野|卒論|修論|卒業論文|修士論文|research ?(topic|theme|area|field)/, t)) return r('research');
+    if (has(/研究室|ゼミ|ゼミナール|laboratory|seminar|(^| )lab( |$)/, t)) return r('lab');
     if (has(/学部|研究科|学群|faculty|gakubu/, t) && has(/学科|専攻|学類|専修|department|gakka/, t)) return r('facultyDepartment');
     if (has(/学科|専攻|学類|専修|department|major|gakka|senko/, t)) return r('department');
     if (has(/学部|研究科|学群|faculty|gakubu/, t)) return r('faculty');
@@ -473,8 +482,10 @@
     return toKatakana(s);
   }
 
-  // Whether a single box wants hyphens. Explicit words win over the placeholder's shape.
+  // Whether a single box wants hyphens. Explicit words win over the placeholder's shape,
+  // except type="number" inputs cannot hold hyphens in the browser.
   function wantsHyphen(hints) {
+    if (hints && hints.type === 'number') return false;
     const raw = String(hints.text || '') + ' ' + String(hints.placeholder || '');
     if (/ハイフン.{0,6}(なし|無し|不要|除|抜|入れず|入れない|いらない)|ハイフン無/.test(raw)) return false;
     if (/ハイフン.{0,6}(あり|有り|付|含|入れて)/.test(raw)) return true;
