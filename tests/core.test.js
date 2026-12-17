@@ -465,6 +465,9 @@ test('new job-hunting fields (station, lab, research, github) and type=number hy
   assert.equal(base({ row: 'ポートフォリオサイト' }), 'github');
   assert.equal(C.valueFor('postal', { postal: '160-0023' }, { type: 'number', placeholder: '123-4567' }), '1600023');
   assert.equal(C.valueFor('telMobile', { telMobile: '090-1234-5678' }, { type: 'number', text: 'ハイフンあり' }), '09012345678');
+  assert.equal(C.matchOption(opts(['文', '理']), 'bunri', '理系'), 1);
+  assert.equal(C.matchOption(opts(['文科系', '理科系']), 'bunri', '文系'), 0);
+  assert.equal(C.matchOption(opts(['男性', '女性', 'その他']), 'gender', 'その他'), 2);
 });
 
 console.log(passed + ' passed, ' + failures.length + ' failed');

@@ -21,8 +21,8 @@
   const TEST = !!(globalThis.chrome && globalThis.chrome.__fake === true);
 
   const TEXT_TYPES = ['', 'text', 'email', 'tel', 'url', 'number', 'date', 'month'];
-  const CONTROL = 'input, select, textarea, [role="radio"], [role="checkbox"], [role="listbox"]';
-  const VISIBLE_CONTROL = 'input:not([type="hidden"]), select, textarea, [role="radio"], [role="checkbox"], [role="listbox"]';
+  const CONTROL = 'input, select, textarea, [role="radio"], [role="checkbox"], [role="listbox"], button[aria-pressed], [role="button"][aria-pressed]';
+  const VISIBLE_CONTROL = 'input:not([type="hidden"]), select, textarea, [role="radio"], [role="checkbox"], [role="listbox"], button[aria-pressed], [role="button"][aria-pressed]';
   const MAX_ROW_TEXT = 40;
   const MIN_SIZE = 8;
   const MISSED = ['unknown', 'nodata', 'nomatch', 'toolong', 'unclear'];
@@ -51,13 +51,15 @@
   const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 
   // Text of an element without the text of controls inside it (option lists etc.).
-  function textOf(node) {
+  // includeSelfButton lets radioText() read the label text inside <button role="radio">...</button>.
+  function textOf(node, includeSelfButton) {
     if (!node) return '';
     if (node.nodeType === Node.TEXT_NODE) return node.nodeValue;
     if (node.nodeType !== Node.ELEMENT_NODE) return '';
-    if (node.matches('select, textarea, script, style, option, button')) return '';
+    if (node.matches('select, textarea, script, style, option')) return '';
+    if (!includeSelfButton && node.matches('button')) return '';
     let s = '';
-    for (const c of node.childNodes) s += ' ' + textOf(c);
+    for (const c of node.childNodes) s += ' ' + textOf(c, false);
     return s;
   }
   // Hidden inputs (ASP.NET WebForms / Sonar ATS embed them inside label cells) are not user controls.
@@ -308,12 +310,13 @@
     });
   }
 
-  const isAriaChoice = (el) => el.tagName !== 'INPUT' && (el.getAttribute('role') === 'radio' || el.getAttribute('role') === 'checkbox') && !el.querySelector('input[type="radio"], input[type="checkbox"]');
+  const isPressedChoice = (el) => (el.tagName === 'BUTTON' || el.getAttribute('role') === 'button') && el.hasAttribute('aria-pressed');
+  const isAriaChoice = (el) => (el.tagName !== 'INPUT' && (el.getAttribute('role') === 'radio' || el.getAttribute('role') === 'checkbox') && !el.querySelector('input[type="radio"], input[type="checkbox"]')) || isPressedChoice(el);
   const isAriaListbox = (el) => el.tagName !== 'SELECT' && el.getAttribute('role') === 'listbox' && el.querySelectorAll('[role="option"]').length >= 2;
   const listboxOpts = (el) => [...el.querySelectorAll('[role="option"]')];
   const isChoice = (el) => el.type === 'radio' || el.type === 'checkbox' || isAriaChoice(el);
-  const choiceType = (el) => (el.tagName === 'INPUT' ? (el.getAttribute('type') || '').toLowerCase() : (el.getAttribute('role') || '').toLowerCase());
-  const isChecked = (el) => (el.tagName === 'INPUT' ? !!el.checked : el.getAttribute('aria-checked') === 'true');
+  const choiceType = (el) => (el.tagName === 'INPUT' ? (el.getAttribute('type') || '').toLowerCase() : isPressedChoice(el) ? 'pressed' : (el.getAttribute('role') || '').toLowerCase());
+  const isChecked = (el) => (el.tagName === 'INPUT' ? !!el.checked : isPressedChoice(el) ? el.getAttribute('aria-pressed') === 'true' : el.getAttribute('aria-checked') === 'true');
   const enabled = (el) => !el.disabled && !el.readOnly && el.type !== 'hidden' && el.getAttribute('aria-disabled') !== 'true';
   function seen(el, minOpacity) {
     const labels = [...(el.labels || [])];
@@ -324,10 +327,10 @@
   }
 
   // Inline text next to the field, stopping at the previous / next control.
-  function adjacentText(el, dir) {
+  function adjacentText(el, dir, maxLen) {
     let out = '';
     let node = el;
-    for (let level = 0; level < 2 && node && !out; level++) {
+    for (let level = 0; level < 3 && node && !out; level++) {
       let sib = dir < 0 ? node.previousSibling : node.nextSibling;
       const parts = [];
       while (sib) {
@@ -338,10 +341,10 @@
       out = clean((dir < 0 ? parts.reverse() : parts).join(' '));
       // A wrapper like <span><input></span> has no text of its own; look one level up.
       const parent = node.parentElement;
-      if (!parent || parent.querySelectorAll(CONTROL).length > 1 || parent.matches('form, td, dd, fieldset, body')) break;
+      if (!parent || parent.querySelectorAll(VISIBLE_CONTROL).length > 1 || parent.matches('form, td, dd, fieldset, body')) break;
       node = parent;
     }
-    return dir < 0 ? out.slice(-20) : out.slice(0, 10);
+    return dir < 0 ? out.slice(-(maxLen || 20)) : out.slice(0, maxLen || 10);
   }
 
   // Cell positions of a table, with rowspan/colspan expanded (cached per collect()).
@@ -521,8 +524,8 @@
   }
 
   function radioText(r) {
-    if (isAriaChoice(r)) return clean(r.getAttribute('aria-label') || r.getAttribute('data-value') || textOf(r)) || adjacentText(r, 1);
-    return clean([...(r.labels || [])].map(textOf).join(' ')) || adjacentText(r, 1) || r.value;
+    if (isAriaChoice(r)) return clean(r.getAttribute('aria-label') || r.getAttribute('data-value') || textOf(r, true)) || adjacentText(r, 1, 60);
+    return clean([...(r.labels || [])].map((l) => textOf(l)).join(' ')) || adjacentText(r, 1, 60) || r.value;
   }
 
   function optionListRange(items) {
@@ -558,10 +561,24 @@
     return best;
   }
 
-  // Checkboxes are taken only as a choice between items of the profile (□男性 □女性, □文系 □理系),
-  // never a single box such as "利用規約に同意する".
-  const CHECK_SLOTS = ['gender', 'bunri', 'schoolType', 'grade'];
+  // Checkboxes and toggle-button groups are taken only as a choice between items of the profile
+  // (□男性 □女性, □文系 □理系, [27卒][28卒]), never a single box such as "利用規約に同意する".
+  const CHECK_SLOTS = ['gender', 'bunri', 'schoolType', 'grade', 'grad'];
   const SEP_ONLY = /^[-－ー〜~/／\s]+$/;
+
+  // Walks up from an option element while its wrapper only holds that single option,
+  // so <ul><li><input type="radio"></li><li>...</li></ul> groups at <ul>.
+  function choiceContainer(el, sel) {
+    const explicit = el.closest('[role="radiogroup"], [role="group"], [role="list"], fieldset');
+    if (explicit) return explicit;
+    let node = el.closest('label') || el;
+    for (let i = 0; i < 3 && node.parentElement && node.parentElement !== document.body; i++) {
+      const p = node.parentElement;
+      if (p.querySelectorAll(sel).length >= 2) return p;
+      node = p;
+    }
+    return (el.closest('label') || el).parentElement;
+  }
 
   function collect() {
     grids = new WeakMap();
@@ -583,16 +600,17 @@
       const visible = seen(el);
       if (isChoice(el)) {
         const ctype = choiceType(el);
-        // Same name in the same form is one group; ARIA radios/checkboxes and unnamed ones group by their container.
+        // Same name in the same form is one group; ARIA choices and unnamed ones group by their list/row container.
         const owner = ariaChoice
-          ? (el.closest(ctype === 'radio' ? '[role="radiogroup"]' : '[role="group"], [role="list"]') || el.parentElement)
-          : (el.name ? (el.form || document) : (el.closest('label') || el).parentElement);
+          ? choiceContainer(el, ctype === 'pressed' ? 'button[aria-pressed], [role="button"][aria-pressed]' : '[role="' + ctype + '"]')
+          : (el.name ? (el.form || document) : choiceContainer(el, 'input[type="' + ctype + '"]'));
         const byName = choiceGroups.get(owner) || new Map();
         choiceGroups.set(owner, byName);
         const id = ctype + ':' + (ariaChoice ? '' : el.name);
         const g = byName.get(id);
         if (g) { g.els.push(el); g.visible = g.visible || visible; continue; }
-        const f = { kind: ctype === 'radio' ? 'radio' : 'check', els: [el], tag, type: ctype, visible };
+        const kind = ctype === 'radio' ? 'radio' : 'check';
+        const f = { kind, els: [el], tag, type: ctype, visible };
         byName.set(id, f);
         fields.push(f);
         continue;
@@ -751,9 +769,13 @@
     } else if (isGroup(f)) {
       const i = C.matchOption(f.els.map((r) => ({ value: r.value || r.getAttribute('data-value') || '', text: radioText(r) })), f.slot, value);
       if (i < 0) return 'nomatch';
-      // A checkbox pair may already have the other box ticked by us; only one stays.
-      if (f.kind === 'check') f.els.forEach((r, k) => { if (k !== i && isChecked(r)) r.click(); });
-      if (!isChecked(f.els[i])) f.els[i].click();
+      // A checkbox / toggle pair may already have the other option active; only the chosen one stays.
+      const clickChoice = (r) => {
+        if (r.tagName === 'INPUT' && r.labels && r.labels[0] && !shown(r, [r])) r.labels[0].click();
+        else r.click();
+      };
+      if (f.kind === 'check') f.els.forEach((r, k) => { if (k !== i && isChecked(r)) clickChoice(r); });
+      if (!isChecked(f.els[i])) clickChoice(f.els[i]);
       fire(f.els[i]);
     } else {
       // Decision C: a value that does not fit is not cut short; the field is left for the user.

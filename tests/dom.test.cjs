@@ -48,6 +48,7 @@ const readExpect = (beforeClicks) => [...document.querySelectorAll('[data-expect
   .map((el) => {
     let got;
     if (el.type === 'radio' || el.type === 'checkbox') got = el.checked ? 'checked' : '';
+    else if (el.hasAttribute('aria-pressed')) got = el.getAttribute('aria-pressed') === 'true' ? 'checked' : '';
     else if (el.getAttribute('role') === 'radio' || el.getAttribute('role') === 'checkbox') got = el.getAttribute('aria-checked') === 'true' ? 'checked' : '';
     else if (el.getAttribute('role') === 'listbox') {
       const s = el.querySelector('[role="option"][aria-selected="true"]');

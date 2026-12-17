@@ -24,7 +24,7 @@
   - 年や卒業予定のプルダウンは、西暦・和暦（平成／令和／`H15` など）・「`2027年3月`」・「`28卒`」といった表記の違いを吸収して選択します。
 - **いろいろなフォーム構造に対応**:
   - `<table>`・`<dl>`・`<div>`・`<fieldset>`、1セル内に複数項目が並んだ表、見出しセル内に `<input type="hidden">` が埋まっている ASP.NET 系のフォーム、内側でスクロールするフォーム、open Shadow DOM 内のフォームなどを読み取れます。
-  - `<input>` や `<select>` だけでなく、ARIA の `role="radio"` / `role="checkbox"` / `role="listbox"` で作られたフォーム部品にも対応しています。
+  - `<input>` や `<select>` だけでなく、ARIA の `role="radio"` / `role="checkbox"` / `role="listbox"`、`aria-pressed` 型のボタングループ、`display: none` で見た目を差し替えたカスタムラジオボタンなどにも対応しています。
 
 ### 2. 入れすぎや誤入力を防ぐ工夫
 

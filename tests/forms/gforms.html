@@ -10,7 +10,7 @@
   th { background: #eef; width: 120px; }
   .q { margin: 12px 0; padding: 8px; border: 1px solid #ddd; border-radius: 6px; }
   .aria-choice { display: inline-block; padding: 4px 10px; margin: 2px 4px 2px 0; border: 1px solid #888; border-radius: 4px; cursor: pointer; }
-  .aria-choice[aria-checked="true"] { background: #ddf4ff; border-color: #0969da; }
+  .aria-choice[aria-checked="true"], .aria-choice[aria-pressed="true"] { background: #ddf4ff; border-color: #0969da; }
   .aria-lb { border: 1px solid #888; border-radius: 4px; padding: 4px; }
   .aria-opt { padding: 2px 6px; cursor: pointer; }
   .aria-opt[aria-selected="true"] { font-weight: bold; background: #eef; }
@@ -46,6 +46,36 @@
       <div class="aria-choice" role="radio" id="ag_27" aria-label="27卒" aria-checked="false" data-expect="checked">27卒</div>
       <div class="aria-choice" role="radio" id="ag_28" aria-label="28卒" aria-checked="false" data-expect="">28卒</div>
     </div>
+  </div>
+
+  <!-- 2b. <button role="radio"> and <button aria-pressed> segmented controls, plus display:none styled radio & unnamed <ul><li> radios -->
+  <div class="q">
+    <div>性別（ボタン選択）</div>
+    <div role="radiogroup">
+      <button type="button" class="aria-choice" role="radio" id="br_m" aria-checked="false" data-expect="checked">男性</button>
+      <button type="button" class="aria-choice" role="radio" id="br_f" aria-checked="false" data-expect="">女性</button>
+    </div>
+  </div>
+  <div class="q">
+    <div>文理（トグルボタン）</div>
+    <div>
+      <button type="button" class="aria-choice" id="bp_b" aria-pressed="false" data-expect="">文系</button>
+      <button type="button" class="aria-choice" id="bp_r" aria-pressed="false" data-expect="checked">理系</button>
+    </div>
+  </div>
+  <div class="q">
+    <div>性別（非表示input+label）</div>
+    <div>
+      <input type="radio" name="hid_sex" id="hs_1" style="display:none" data-expect="checked"><label for="hs_1" class="aria-choice">男性</label>
+      <input type="radio" name="hid_sex" id="hs_2" style="display:none" data-expect=""><label for="hs_2" class="aria-choice">女性</label>
+    </div>
+  </div>
+  <div class="q">
+    <div>文理（nameなしリスト）</div>
+    <ul>
+      <li><label><input type="radio" id="ul_b" data-expect="">文科系</label></li>
+      <li><label><input type="radio" id="ul_r" data-expect="checked">理科系</label></li>
+    </ul>
   </div>
 
   <!-- 3. Google Forms style ARIA listbox dropdown -->
@@ -104,6 +134,11 @@
     if (r) {
       const grp = r.closest('[role="radiogroup"]');
       if (grp) grp.querySelectorAll('[role="radio"]').forEach((x) => x.setAttribute('aria-checked', x === r ? 'true' : 'false'));
+    }
+    const b = e.target.closest('button[aria-pressed], [role="button"][aria-pressed]');
+    if (b) {
+      const p = b.parentElement;
+      if (p) p.querySelectorAll('[aria-pressed]').forEach((x) => x.setAttribute('aria-pressed', x === b ? 'true' : 'false'));
     }
     const c = e.target.closest('[role="checkbox"]');
     if (c) c.setAttribute('aria-checked', c.getAttribute('aria-checked') === 'true' ? 'false' : 'true');

@@ -683,7 +683,12 @@
       const kind = /^男|^male/.test(want) ? /^男|^male|^m$/
         : /^女|^female/.test(want) ? /^女|^female|^f$/
         : /回答しない|無回答/.test(want) ? /回答しない|無回答|答えない|選択しない|prefer not/
+        : /^その他|^other/.test(want) ? /^その他|^other/
         : null;
+      if (kind) return list.findIndex((o) => kind.test(o.t) || kind.test(o.v));
+    }
+    if (slot === 'bunri') {
+      const kind = /^文/.test(want) ? /^文(系|科|理系なし)?$|^文系|^文科/ : /^理/.test(want) ? /^理(系|科)?$|^理系|^理科/ : null;
       if (kind) return list.findIndex((o) => kind.test(o.t) || kind.test(o.v));
     }
     if (slot === 'schoolType') {

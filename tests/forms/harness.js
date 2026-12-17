@@ -43,6 +43,7 @@
 
   function actual(el) {
     if (el.type === 'radio' || el.type === 'checkbox') return el.checked ? 'checked' : '';
+    if (el.hasAttribute('aria-pressed')) return el.getAttribute('aria-pressed') === 'true' ? 'checked' : '';
     const role = el.getAttribute('role');
     if (role === 'radio' || role === 'checkbox') return el.getAttribute('aria-checked') === 'true' ? 'checked' : '';
     if (role === 'listbox') {
