@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>テスト: Googleフォーム風 ARIA 部品・1セル複数欄・住所自動ミラー対策</title>
+<style>
+  body { font-family: sans-serif; margin: 16px; max-width: 520px; }
+  table { border-collapse: collapse; margin: 12px 0; }
+  th, td { border: 1px solid #ddd; padding: 6px; text-align: left; }
+  th { background: #eef; width: 120px; }
+  .q { margin: 12px 0; padding: 8px; border: 1px solid #ddd; border-radius: 6px; }
+  .aria-choice { display: inline-block; padding: 4px 10px; margin: 2px 4px 2px 0; border: 1px solid #888; border-radius: 4px; cursor: pointer; }
+  .aria-choice[aria-checked="true"] { background: #ddf4ff; border-color: #0969da; }
+  .aria-lb { border: 1px solid #888; border-radius: 4px; padding: 4px; }
+  .aria-opt { padding: 2px 6px; cursor: pointer; }
+  .aria-opt[aria-selected="true"] { font-weight: bold; background: #eef; }
+  #result { white-space: pre; background: #ffe; padding: 8px; }
+</style>
+</head>
+<body>
+<h1>イベント・インターン応募フォーム</h1>
+<div id="gform">
+
+  <!-- 1. Google Forms style ARIA radiogroup (div[role="radio"], no <input>) -->
+  <div class="q">
+    <div id="gf_h1" role="heading">性別 *</div>
+    <div role="radiogroup" aria-labelledby="gf_h1">
+      <div class="aria-choice" role="radio" id="ar_m" data-value="男性" aria-label="男性" aria-checked="false" data-expect="checked">男性</div>
+      <div class="aria-choice" role="radio" id="ar_f" data-value="女性" aria-label="女性" aria-checked="false" data-expect="">女性</div>
+    </div>
+  </div>
+
+  <!-- 2. Google Forms style ARIA checkbox group & 27卒 graduation year -->
+  <div class="q">
+    <div id="gf_h2" role="heading">文理区分</div>
+    <div role="group" aria-labelledby="gf_h2">
+      <div class="aria-choice" role="checkbox" id="ac_b" aria-label="文系" aria-checked="false" data-expect="">文系</div>
+      <div class="aria-choice" role="checkbox" id="ac_r" aria-label="理系" aria-checked="false" data-expect="checked">理系</div>
+    </div>
+  </div>
+
+  <div class="q">
+    <div id="gf_h3" role="heading">卒業年度</div>
+    <div role="radiogroup" aria-labelledby="gf_h3">
+      <div class="aria-choice" role="radio" id="ag_26" aria-label="26卒" aria-checked="false" data-expect="">26卒</div>
+      <div class="aria-choice" role="radio" id="ag_27" aria-label="27卒" aria-checked="false" data-expect="checked">27卒</div>
+      <div class="aria-choice" role="radio" id="ag_28" aria-label="28卒" aria-checked="false" data-expect="">28卒</div>
+    </div>
+  </div>
+
+  <!-- 3. Google Forms style ARIA listbox dropdown -->
+  <div class="q">
+    <div id="gf_h4" role="heading">都道府県</div>
+    <div class="aria-lb" role="listbox" id="alb_pref" aria-labelledby="gf_h4" data-expect="東京都">
+      <div class="aria-opt" role="option" data-value="" aria-selected="true">選択</div>
+      <div class="aria-opt" role="option" data-value="北海道" aria-selected="false">北海道</div>
+      <div class="aria-opt" role="option" data-value="東京都" aria-selected="false">東京都</div>
+      <div class="aria-opt" role="option" data-value="大阪府" aria-selected="false">大阪府</div>
+    </div>
+  </div>
+
+  <!-- 4. Single <td> with 4 name boxes (漢字 姓/名 + カナ 姓/名) AND single <td> with 〒 [ ]-[ ] + 住所 + 電話番号 [ ]-[ ]-[ ] -->
+  <table>
+    <tr>
+      <th>氏名</th>
+      <td>
+        漢字 姓 <input id="n_k1" size="6" data-expect="山田"> 名 <input id="n_k2" size="6" data-expect="太郎"><br>
+        カナ 姓 <input id="n_f1" size="6" data-expect="ヤマダ"> 名 <input id="n_f2" size="6" data-expect="タロウ">
+      </td>
+    </tr>
+    <tr>
+      <th>氏名（スペースなしで入力）</th>
+      <td><input id="n_nosp" data-expect="山田太郎"></td>
+    </tr>
+    <tr>
+      <th>ローマ字氏名（すべて大文字で入力）</th>
+      <td><input id="n_upper" data-expect="YAMADA TARO"></td>
+    </tr>
+    <tr>
+      <th>現住所・連絡先</th>
+      <td>
+        〒 <input id="m_z1" size="3" maxlength="3" onchange="document.getElementById('m_hz1').value=this.value" data-expect="160"> - <input id="m_z2" size="4" maxlength="4" onchange="document.getElementById('m_hz2').value=this.value" data-expect="0023"><br>
+        市区町村 <input id="m_city" onchange="document.getElementById('m_hcity').value=this.value" data-expect="新宿区"><br>
+        番地・建物名 <input id="m_st" data-expect="西新宿1-2-3 ハイツ101"><br>
+        電話番号 <input id="m_t1" size="4" data-expect="090"> - <input id="m_t2" size="4" data-expect="1234"> - <input id="m_t3" size="4" data-expect="5678">
+      </td>
+    </tr>
+    <!-- 5. Current address onchange mirrors into home address mid-run (like Sonar ATS msbSetKAddress),
+         but registered home address must still overwrite the mirrored values -->
+    <tr>
+      <th>帰省先</th>
+      <td>
+        〒 <input id="m_hz1" size="3" maxlength="3" data-expect="530"> - <input id="m_hz2" size="4" maxlength="4" data-expect="0001"><br>
+        市区町村 <input id="m_hcity" data-expect="大阪市北区">
+      </td>
+    </tr>
+  </table>
+</div>
+
+<script>
+  // Wire ARIA radio, checkbox, and listbox clicks just like Google Forms / Radix UI.
+  document.addEventListener('click', (e) => {
+    const r = e.target.closest('[role="radio"]');
+    if (r) {
+      const grp = r.closest('[role="radiogroup"]');
+      if (grp) grp.querySelectorAll('[role="radio"]').forEach((x) => x.setAttribute('aria-checked', x === r ? 'true' : 'false'));
+    }
+    const c = e.target.closest('[role="checkbox"]');
+    if (c) c.setAttribute('aria-checked', c.getAttribute('aria-checked') === 'true' ? 'false' : 'true');
+    const o = e.target.closest('[role="option"]');
+    if (o) {
+      const lb = o.closest('[role="listbox"]');
+      if (lb) lb.querySelectorAll('[role="option"]').forEach((x) => x.setAttribute('aria-selected', x === o ? 'true' : 'false'));
+    }
+  });
+</script>
+<pre id="result">running</pre>
+<script src="harness.js"></script>
+<script src="../../src/core.js"></script>
+<script src="../../src/fill.js"></script>
+</body>
+</html>

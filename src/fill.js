@@ -5,9 +5,10 @@
   'use strict';
   const C = globalThis.AutofillCore;
 
-  // Personal data goes only into frames whose ancestors all share their origin;
-  // an ad or widget iframe from another origin is left alone.
-  if (window !== window.top) {
+  // Personal data goes only into frames whose ancestors all share their origin, or into well-known
+  // embedded form providers (Google Forms, Microsoft Forms, Formrun, Tayori); unknown ad/widget iframes are left alone.
+  const TRUSTED_EMBED = /(^|\.)(forms\.cloud\.microsoft|forms\.office\.com|docs\.google\.com|form\.run|tayori\.com)$/i;
+  if (window !== window.top && !TRUSTED_EMBED.test(location.hostname)) {
     const ao = location.ancestorOrigins;
     if (!ao || !ao.length || [...ao].some((o) => o !== location.origin)) return;
   }
@@ -20,7 +21,8 @@
   const TEST = !!(globalThis.chrome && globalThis.chrome.__fake === true);
 
   const TEXT_TYPES = ['', 'text', 'email', 'tel', 'number', 'date', 'month'];
-  const CONTROL = 'input, select, textarea';
+  const CONTROL = 'input, select, textarea, [role="radio"], [role="checkbox"], [role="listbox"]';
+  const VISIBLE_CONTROL = 'input:not([type="hidden"]), select, textarea, [role="radio"], [role="checkbox"], [role="listbox"]';
   const MAX_ROW_TEXT = 40;
   const MIN_SIZE = 8;
   const MISSED = ['unknown', 'nodata', 'nomatch', 'toolong', 'unclear'];
@@ -33,6 +35,7 @@
     fields: [],          // [{ els, kind, tag, type, key, clues, auto, slot, mapped, run, status }]
     profile: {},
     sites: {},
+    settings: { confirmClick: false },
     host: location.hostname,
     filled: new WeakMap(), // first element -> value we put in; a different value is the user's
     savedOutline: new Map(),
@@ -57,7 +60,8 @@
     for (const c of node.childNodes) s += ' ' + textOf(c);
     return s;
   }
-  const hasControl = (node) => node.nodeType === Node.ELEMENT_NODE && (node.matches(CONTROL) || !!node.querySelector(CONTROL));
+  // Hidden inputs (ASP.NET WebForms / Sonar ATS embed them inside label cells) are not user controls.
+  const hasControl = (node) => node.nodeType === Node.ELEMENT_NODE && (node.matches(VISIBLE_CONTROL) || !!node.querySelector(VISIBLE_CONTROL));
 
   // A field counts only if the user can see it, so a page cannot collect data through
   // fields that are transparent, off the page, clipped, tiny, filtered or covered.
@@ -66,37 +70,65 @@
   // (drop shadows, fading scroll boxes, backgrounds) stop being filled: tests/forms/normal*.html.
   // minOpacity is stricter for the field the user clicked, where a faint field over a decoy
   // would take the click.
+  const parentOf = (n) => n.parentElement || (n.getRootNode && n.getRootNode().host) || null;
+  function queryControls(root) {
+    const out = [];
+    const walk = (r) => {
+      for (const el of r.querySelectorAll('*')) {
+        if (el.hasAttribute('data-shukatsu-autofill')) continue;
+        if (el.matches(CONTROL)) out.push(el);
+        if (el.shadowRoot) walk(el.shadowRoot);
+      }
+    };
+    walk(root);
+    return out;
+  }
+
   function shown(el, hitTargets, minOpacity) {
     if (el.closest('[inert], [aria-hidden="true"]')) return false;
     const r = el.getBoundingClientRect();
     if (r.width < MIN_SIZE || r.height < MIN_SIZE) return false;
     const de = document.documentElement;
-    let opacity = 1, inScrollBox = false;
-    for (let n = el; n && n.nodeType === Node.ELEMENT_NODE; n = n.parentElement) {
+    let opacity = 1, scrollXBox = false, scrollYBox = false, negZ = false;
+    for (let n = el; n && n.nodeType === Node.ELEMENT_NODE; n = parentOf(n)) {
       const cs = getComputedStyle(n);
       if (cs.display === 'none' || cs.visibility !== 'visible') return false;
-      if (n !== el && n !== document.body && n !== de && /auto|scroll/.test(cs.overflowX + ' ' + cs.overflowY)) inScrollBox = true;
+      const zi = parseInt(cs.zIndex, 10);
+      if (zi < 0 && cs.position !== 'static') negZ = true;
+      else if (negZ && n !== el && alpha(cs.backgroundColor) >= 0.5) return false;
+      if (n !== el && n !== document.body && n !== de) {
+        if (/auto|scroll/.test(cs.overflowX)) scrollXBox = true;
+        if (/auto|scroll/.test(cs.overflowY)) scrollYBox = true;
+      }
       // Nested opacities multiply: .2 three times is .008.
       opacity *= Number(cs.opacity);
-      if (opacity < (minOpacity || 0.1)) return false;
+      if (opacity < (minOpacity || 0.5)) return false;
       if (filterHides(cs.filter)) return false;
       if (maskHides(cs.maskImage) || maskHides(cs.webkitMaskImage)) return false;
       if (cs.clipPath && cs.clipPath !== 'none') return false;
       if (cs.clip && cs.clip !== 'auto') return false;
-      if (n !== el && n !== document.body && n !== de && /hidden|clip/.test(cs.overflowX + ' ' + cs.overflowY)) {
-        const p = n.getBoundingClientRect();
-        if (Math.min(r.right, p.right) - Math.max(r.left, p.left) < MIN_SIZE ||
-            Math.min(r.bottom, p.bottom) - Math.max(r.top, p.top) < MIN_SIZE) return false;
+      if (n !== el && n !== document.body && n !== de) {
+        // Check each axis on its own overflow; an inner scroll box (e.g. overflow-x:hidden; overflow-y:auto
+        // inside a 100vh overflow:hidden shell like Microsoft Forms) is verified by covered() after scrollIntoView.
+        const clipX = /hidden|clip/.test(cs.overflowX) && !scrollXBox;
+        const clipY = /hidden|clip/.test(cs.overflowY) && !scrollYBox;
+        if (clipX || clipY) {
+          const p = n.getBoundingClientRect();
+          if (clipX && Math.min(r.right, p.right) - Math.max(r.left, p.left) < MIN_SIZE) return false;
+          if (clipY && Math.min(r.bottom, p.bottom) - Math.max(r.top, p.top) < MIN_SIZE) return false;
+        }
       }
     }
+    const inScrollBox = scrollXBox || scrollYBox;
     // Outside the page. A field in a scroll box (a modal, a wide table) can lie outside the
     // page's own size and still be scrolled to; covered() scrolls there and looks.
     const docW = Math.max(de.scrollWidth, innerWidth), docH = Math.max(de.scrollHeight, innerHeight);
     if (!inScrollBox && (r.right + scrollX <= 0 || r.bottom + scrollY <= 0 || r.left + scrollX >= docW || r.top + scrollY >= docH)) return false;
-    // A text box whose text cannot be seen (transparent, same colour as the box, or tiny letters) is hidden too.
+    // A text box whose text cannot be seen (transparent, same colour as the box, pushed off by text-indent, or tiny letters) is hidden too.
     if (el.matches('input:not([type="radio"]):not([type="checkbox"]), select, textarea')) {
       const cs = getComputedStyle(el);
       if (alpha(cs.color) < 0.1 || parseFloat(cs.fontSize) < 6) return false;
+      if (Math.abs(parseFloat(cs.textIndent) || 0) >= r.width) return false;
       if (cs.webkitTextFillColor && alpha(cs.webkitTextFillColor) < 0.1) return false;
       const bg = backgroundOf(el);
       if (bg && contrast(cs.webkitTextFillColor && alpha(cs.webkitTextFillColor) >= 0.1 ? cs.webkitTextFillColor : cs.color, bg) < 1.5) return false;
@@ -139,7 +171,7 @@
   // The first opaque background behind the field, or null when an image or an unknown colour
   // is in the way (then the contrast cannot be told and the field is not judged by it).
   function backgroundOf(el) {
-    for (let n = el; n && n.nodeType === Node.ELEMENT_NODE; n = n.parentElement) {
+    for (let n = el; n && n.nodeType === Node.ELEMENT_NODE; n = parentOf(n)) {
       const cs = getComputedStyle(n);
       if (cs.backgroundImage && cs.backgroundImage !== 'none') return null;
       const a = alpha(cs.backgroundColor);
@@ -168,60 +200,126 @@
         const x = r.left + r.width * fx, y = r.top + r.height * fy;
         if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) continue;
         onScreen++;
-        const top = document.elementFromPoint(x, y);
-        if (top && hitTargets.some((t) => t === top || t.contains(top)) && !ghostAt(x, y, el)) hit++;
+        const rn = el.getRootNode();
+        const top = (rn && typeof rn.elementFromPoint === 'function' ? rn : document).elementFromPoint(x, y);
+        if (top && hitTargets.some((t) => t === top || (t.contains(top) && !isBlankCover(top, t))) && !ghostAt(x, y, el)) hit++;
       }
       return { onScreen, hit };
     };
     let res = probe();
     // Off screen, or scrolled out of a scroll box (a modal, a long terms box): bring it in view.
-    if (res.onScreen === 0 || res.hit === 0) {
+    if (res.onScreen < 3 || res.hit < 3) {
       // Remember every scroll position scrollIntoView may change, then put them back.
       const saved = [];
-      for (let n = el.parentElement; n; n = n.parentElement) if (n.scrollTop || n.scrollLeft || n.scrollHeight > n.clientHeight || n.scrollWidth > n.clientWidth) saved.push([n, n.scrollLeft, n.scrollTop]);
+      for (let n = parentOf(el); n; n = parentOf(n)) if (n.scrollTop || n.scrollLeft || n.scrollHeight > n.clientHeight || n.scrollWidth > n.clientWidth) saved.push([n, n.scrollLeft, n.scrollTop]);
       const sx = scrollX, sy = scrollY;
       el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
       res = probe();
       for (const [n, l, t] of saved) { n.scrollLeft = l; n.scrollTop = t; }
       window.scrollTo({ left: sx, top: sy, behavior: 'instant' });
     }
-    return res.onScreen === 0 || res.hit === 0;
+    return res.onScreen < 3 || res.hit < 3;
   }
 
-  // elementFromPoint looks straight through pointer-events:none, so an opaque box with it
-  // (a decoy input too) can cover a field unseen by the hit test. Listed once per collect().
-  // A background put behind the content (negative z-index) and a faint gradient are not covers.
+  function isBlankCover(top, host) {
+    if (top === host || clean(textOf(top)) || top.matches('input, svg, img') || top.querySelector('input, svg, img')) return false;
+    const cs = getComputedStyle(top);
+    if ((cs.position !== 'absolute' && cs.position !== 'fixed') || alpha(cs.backgroundColor) < 0.8) return false;
+    const tr = top.getBoundingClientRect(), hr = host.getBoundingClientRect();
+    return tr.width >= hr.width * 0.8 && tr.height >= hr.height * 0.8;
+  }
+
+  // elementFromPoint looks straight through pointer-events:none (including SVG rects, inset shadows,
+  // thick borders and ::before/::after overlays), and ignores huge spread box-shadows / outlines on 1px spans.
   let ghosts = [];
+  function hasOpaqueColor(str) {
+    const colors = String(str || '').match(/(rgba?|hsla?|oklch|oklab|lab|lch|color)\([^)]*\)|#[0-9a-f]{3,8}\b|\b(black|white)\b/gi) || [];
+    return colors.some((c) => alpha(c) >= 0.5);
+  }
+  function isOpaqueSurface(cs, tag) {
+    if (tag === 'rect') return !!(cs.fill && cs.fill !== 'none' && alpha(cs.fill) >= 0.5);
+    const img = cs.backgroundImage;
+    const opaqueImg = !!(img && img !== 'none' && (!/gradient\(/.test(img) || /url\(/.test(img) || hasOpaqueStop(img)));
+    if (alpha(cs.backgroundColor) >= 0.5 || opaqueImg) return true;
+    if (cs.boxShadow && cs.boxShadow !== 'none' && /\binset\b/.test(cs.boxShadow) && hasOpaqueColor(cs.boxShadow)) return true;
+    if ((parseFloat(cs.borderTopWidth) >= MIN_SIZE || parseFloat(cs.borderLeftWidth) >= MIN_SIZE) &&
+        cs.borderTopStyle !== 'none' && alpha(cs.borderTopColor) >= 0.5) return true;
+    return false;
+  }
+  function clipToAncestors(n, left, top, right, bottom) {
+    const de = document.documentElement;
+    for (let p = n.parentElement; p && p !== document.body && p !== de; p = p.parentElement) {
+      const cs = getComputedStyle(p);
+      if (/hidden|clip/.test(cs.overflowX + ' ' + cs.overflowY)) {
+        const pr = p.getBoundingClientRect();
+        if (/hidden|clip/.test(cs.overflowX)) { left = Math.max(left, pr.left); right = Math.min(right, pr.right); }
+        if (/hidden|clip/.test(cs.overflowY)) { top = Math.max(top, pr.top); bottom = Math.min(bottom, pr.bottom); }
+      }
+    }
+    return { left, top, right, bottom };
+  }
   function findGhosts() {
     const out = [];
     for (const n of document.documentElement.querySelectorAll('body *, html > :not(head):not(body)')) {
+      if (n.hasAttribute('data-shukatsu-autofill')) continue;
       const cs = getComputedStyle(n);
-      if (cs.pointerEvents !== 'none' || cs.visibility !== 'visible' || Number(cs.opacity) < 0.5) continue;
-      if (parseInt(cs.zIndex, 10) < 0) continue;
-      const img = cs.backgroundImage;
-      const faintGradient = /gradient\(/.test(img) && !/url\(/.test(img) && !hasOpaqueStop(img);
-      if (alpha(cs.backgroundColor) < 0.5 && (img === 'none' || faintGradient)) continue;
-      const r = n.getBoundingClientRect();
-      if (r.width < MIN_SIZE || r.height < MIN_SIZE) continue;
-      out.push(n);
+      if (cs.visibility === 'visible' && Number(cs.opacity) >= 0.5 && !(parseInt(cs.zIndex, 10) < 0)) {
+        const tag = n.tagName.toLowerCase();
+        if (cs.pointerEvents === 'none' && isOpaqueSurface(cs, tag)) {
+          const r = n.getBoundingClientRect();
+          if (r.width >= MIN_SIZE && r.height >= MIN_SIZE) out.push({ el: n, overInside: false });
+        }
+        if (cs.outlineStyle && cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) >= 20 && alpha(cs.outlineColor) >= 0.5) {
+          out.push({ el: n, overInside: false, pad: parseFloat(cs.outlineWidth) });
+        }
+        if (cs.boxShadow && cs.boxShadow !== 'none' && !/\binset\b/.test(cs.boxShadow) && hasOpaqueColor(cs.boxShadow)) {
+          const m = cs.boxShadow.match(/(-?\d+(?:\.\d+)?)px\s+(-?\d+(?:\.\d+)?)px\s+(-?\d+(?:\.\d+)?)px\s+(-?\d+(?:\.\d+)?)px/);
+          if (m && Number(m[4]) >= 20) out.push({ el: n, overInside: false, pad: Number(m[4]) });
+        }
+      }
+      for (const pseudo of ['::before', '::after']) {
+        const ps = getComputedStyle(n, pseudo);
+        if (!ps.content || /^(none|normal)$/.test(ps.content)) continue;
+        if (ps.visibility !== 'visible' || Number(ps.opacity) < 0.5 || parseInt(ps.zIndex, 10) < 0) continue;
+        if (ps.position !== 'absolute' && ps.position !== 'fixed') continue;
+        if ((parseFloat(ps.width) || 0) >= MIN_SIZE && (parseFloat(ps.height) || 0) >= MIN_SIZE && isOpaqueSurface(ps, '')) {
+          out.push({ el: n, overInside: true, pseudo });
+        }
+      }
     }
     return out;
   }
   function ghostAt(x, y, field) {
     return ghosts.some((g) => {
-      if (g.contains(field)) return false; // a background behind the field, not a cover
-      const r = g.getBoundingClientRect();
+      if (!g.overInside && g.el.contains(field)) return false; // a background behind the field, not a cover
+      let r;
+      if (g.pseudo) {
+        const nr = g.el.getBoundingClientRect(), ps = getComputedStyle(g.el, g.pseudo);
+        const left = (ps.position === 'fixed' ? 0 : nr.left) + (parseFloat(ps.left) || 0);
+        const top = (ps.position === 'fixed' ? 0 : nr.top) + (parseFloat(ps.top) || 0);
+        r = { left, top, right: left + (parseFloat(ps.width) || 0), bottom: top + (parseFloat(ps.height) || 0) };
+      } else if (g.pad) {
+        const nr = g.el.getBoundingClientRect();
+        r = clipToAncestors(g.el, nr.left - g.pad, nr.top - g.pad, nr.right + g.pad, nr.bottom + g.pad);
+      } else {
+        r = g.el.getBoundingClientRect();
+      }
       return x >= r.left && x < r.right && y >= r.top && y < r.bottom;
     });
   }
 
-  const isChoice = (el) => el.type === 'radio' || el.type === 'checkbox';
-  const enabled = (el) => !el.disabled && !el.readOnly && el.type !== 'hidden';
+  const isAriaChoice = (el) => el.tagName !== 'INPUT' && (el.getAttribute('role') === 'radio' || el.getAttribute('role') === 'checkbox') && !el.querySelector('input[type="radio"], input[type="checkbox"]');
+  const isAriaListbox = (el) => el.tagName !== 'SELECT' && el.getAttribute('role') === 'listbox' && el.querySelectorAll('[role="option"]').length >= 2;
+  const listboxOpts = (el) => [...el.querySelectorAll('[role="option"]')];
+  const isChoice = (el) => el.type === 'radio' || el.type === 'checkbox' || isAriaChoice(el);
+  const choiceType = (el) => (el.tagName === 'INPUT' ? (el.getAttribute('type') || '').toLowerCase() : (el.getAttribute('role') || '').toLowerCase());
+  const isChecked = (el) => (el.tagName === 'INPUT' ? !!el.checked : el.getAttribute('aria-checked') === 'true');
+  const enabled = (el) => !el.disabled && !el.readOnly && el.type !== 'hidden' && el.getAttribute('aria-disabled') !== 'true';
   function seen(el, minOpacity) {
     const labels = [...(el.labels || [])];
     // Styled radios hide the real input; then the label is what the user sees. For other
     // fields the box itself must be on top: a label stretched over it is a cover.
-    if (isChoice(el)) return shown(el, [el, ...labels], minOpacity) || labels.some((l) => shown(l, [l, el], minOpacity));
+    if (isChoice(el)) return shown(el, [el], minOpacity) || labels.some((l) => shown(l, [l, el], minOpacity));
     return shown(el, [el], minOpacity);
   }
 
@@ -268,61 +366,121 @@
     return g;
   }
 
+  const HEADING_TAG = /^(TH|DT|LEGEND|LABEL|H[1-6])$/;
+  const BLOCK_SIB = /^(DIV|P|H[1-6]|DT|LEGEND|HEADER)$/;
+  const PUNCT_ONLY = /^[\s\-－ー〜~・/／:：*※()（）]+$/;
+  // Real sites often place notes or examples inside <th>/<dt> or heading divs (> 40 chars).
+  // Keep explicit headings up to 120 chars and generic siblings up to 100 chars (or their first short child).
+  function headingText(node, isHeading) {
+    const t = clean(textOf(node));
+    if (!t) return '';
+    if (t.length <= MAX_ROW_TEXT) return t;
+    if (isHeading || HEADING_TAG.test(node.tagName)) return t.slice(0, 120);
+    if (t.length <= 100) return t;
+    if (t.length <= 300 && node.firstElementChild) {
+      const first = clean(textOf(node.firstElementChild));
+      if (first && first.length <= MAX_ROW_TEXT) return first;
+    }
+    return '';
+  }
+
   // Headings of a table cell: the cells to its left up to the previous field (rowspan
   // headings included), then the nearest heading row above in the same column, so that
   // "現住所 | 帰省先" side by side and rowspan blocks are told apart.
+  // When a row splits one item across several <td> cells (<th>郵便番号</th><td><input></td><td>-</td><td><input></td>),
+  // the later <td>s scan past earlier <td> controls to reach the row's <th> and share it as their group anchor.
   function tableHeadings(cell) {
     const { grid, pos } = tableGrid(cell.closest('table'));
     const p = pos.get(cell);
-    if (!p) return [];
+    if (!p) return { texts: [], anchor: null };
     const out = [];
+    let anchor = null;
     let prev = null;
+    let crossedControl = false;
     for (let c = p.c - 1; c >= 0; c--) {
       const x = grid[p.r][c];
       if (!x || x === prev) continue;
       prev = x;
-      if (hasControl(x)) break;
-      const t = clean(textOf(x));
-      if (t && t.length <= MAX_ROW_TEXT) out.push(t);
+      if (hasControl(x)) {
+        if (out.length > 0 || x.tagName === 'TH') break;
+        crossedControl = true;
+        continue;
+      }
+      if (crossedControl && x.tagName !== 'TH') continue;
+      const t = headingText(x, x.tagName === 'TH');
+      if (t && !PUNCT_ONLY.test(t)) {
+        out.push(t);
+        if (!anchor && x.tagName === 'TH') anchor = x;
+      }
     }
     for (let r = p.r - 1; r >= 0; r--) {
       const x = grid[r] && grid[r][p.c];
       if (!x || x === cell) continue;
       if (x.tagName === 'TH' && !hasControl(x)) {
-        const t = clean(textOf(x));
-        if (t && t.length <= MAX_ROW_TEXT) out.push(t);
+        const t = headingText(x, true);
+        if (t) out.push(t);
+        break;
+      }
+      if (!out.length && r === p.r - 1 && x.tagName === 'TD' && !hasControl(x)) {
+        const t = headingText(x, false);
+        if (t && !PUNCT_ONLY.test(t)) { out.push(t); anchor = x; }
         break;
       }
     }
-    return out;
+    return { texts: out, anchor };
   }
 
-  // Heading of the row/section: table headings, then the nearest earlier sibling without
-  // controls at each ancestor level (dt for dd, label for a div row, legend for a fieldset).
+  // Heading of the row/section: table headings, <dl>/<dt> headings, then the nearest earlier
+  // siblings without controls at each ancestor level (label + note for a div row, legend for a fieldset).
   function rowInfo(el) {
     const texts = [];
     let group = null;
     let node = el;
     const cell = el.closest('td, th');
     if (cell && cell.closest('table')) {
-      texts.push(...tableHeadings(cell));
-      group = cell;
+      const th = tableHeadings(cell);
+      texts.push(...th.texts);
+      group = th.anchor || cell;
       node = cell.closest('table');
     }
-    for (let level = 0; level < 6 && node && node !== document.body; level++) {
+    const dd = !cell && el.closest('dd');
+    if (dd && dd.parentElement && dd.parentElement.tagName === 'DL') {
+      let sib = dd.previousElementSibling;
+      while (sib && sib.tagName === 'DD') sib = sib.previousElementSibling;
+      if (sib && sib.tagName === 'DT' && !hasControl(sib)) {
+        const t = headingText(sib, true);
+        if (t) { texts.push(t); group = sib; }
+      }
+      node = dd.parentElement;
+    }
+    for (let level = 0; level < 10 && node && node !== document.body; level++) {
       const parent = node.parentElement;
       if (!parent) break;
-      if (node !== el) {
-        let sib = node.previousElementSibling;
-        for (let k = 0; k < 2 && sib; k++, sib = sib.previousElementSibling) {
-          if (hasControl(sib)) break;
-          const t = clean(textOf(sib));
-          if (t && t.length <= MAX_ROW_TEXT) { texts.push(t); if (!group) group = parent; break; }
+      const parts = [];
+      let sib = node.previousElementSibling;
+      for (let k = 0; k < 3 && sib; k++, sib = sib.previousElementSibling) {
+        if (hasControl(sib) || sib.tagName === 'BR') break;
+        if (node === el && !BLOCK_SIB.test(sib.tagName)) continue;
+        const hd = sib.querySelector && sib.querySelector('[role="heading"], [data-automation-id="questionTitle"]');
+        const t = headingText(hd || sib, !!hd);
+        if (t && !PUNCT_ONLY.test(t)) parts.push(t);
+        if (hd) {
+          const full = headingText(sib, true);
+          if (full && full !== t) parts.unshift(full);
         }
+      }
+      if (parts.length) {
+        texts.push(...parts.reverse());
+        if (!group) group = parent;
+      }
+      const role = parent.getAttribute('role');
+      if (role === 'radiogroup' || role === 'group') {
+        const aria = labelledbyTexts(parent);
+        if (aria.length) { texts.push(...aria); if (!group) group = parent; }
       }
       if (parent.tagName === 'FIELDSET') {
         const lg = parent.querySelector(':scope > legend');
-        if (lg) { texts.push(clean(textOf(lg))); if (!group) group = parent; }
+        if (lg) { const t = headingText(lg, true); if (t) { texts.push(t); if (!group) group = parent; } }
       }
       if (parent.tagName === 'FORM') break;
       node = parent;
@@ -330,29 +488,58 @@
     return { row: texts.slice(0, 3).join(' '), near: texts[0] || '', group: group || el.parentElement };
   }
 
+  function labelledbyTexts(node) {
+    const out = [];
+    const by = node.getAttribute('aria-labelledby');
+    if (by) {
+      for (const id of by.split(/\s+/)) {
+        const n = document.getElementById(id);
+        if (!n) continue;
+        const hd = n.querySelector('[role="heading"], [data-automation-id="questionTitle"]');
+        const t = headingText(hd || n, true);
+        if (t) out.push(t);
+        if (hd) { const full = headingText(n, true); if (full && full !== t) out.push(full); }
+      }
+    }
+    const al = clean(node.getAttribute('aria-label'));
+    if (!out.length && al) out.push(al);
+    return out;
+  }
+
   function labelText(el) {
     const parts = [];
     if (el.labels) for (const l of el.labels) parts.push(textOf(l));
     parts.push(el.getAttribute('aria-label'));
     const by = el.getAttribute('aria-labelledby');
-    if (by) for (const id of by.split(/\s+/)) { const n = document.getElementById(id); if (n) parts.push(textOf(n)); }
+    if (by) for (const id of by.split(/\s+/)) {
+      const n = document.getElementById(id);
+      if (!n) continue;
+      const hd = n.querySelector('[role="heading"], [data-automation-id="questionTitle"]');
+      parts.push(textOf(hd || n));
+    }
     return clean(parts.filter(Boolean).join(' '));
   }
 
   function radioText(r) {
+    if (isAriaChoice(r)) return clean(r.getAttribute('aria-label') || r.getAttribute('data-value') || textOf(r)) || adjacentText(r, 1);
     return clean([...(r.labels || [])].map(textOf).join(' ')) || adjacentText(r, 1) || r.value;
   }
 
-  function optionRange(sel) {
+  function optionListRange(items) {
     // An era year ("平成15年") counts as its western year, so the list reads as years, not days.
     const num = (o) => C.yearsIn(o.text)[0] || Number(String(o.value || o.text).normalize('NFKC').replace(/\D/g, ''));
-    const nums = [...sel.options].map(num).filter((n) => String(n) !== 'NaN' && n > 0);
+    const nums = items.map(num).filter((n) => String(n) !== 'NaN' && n > 0);
     // Only meaningful when most options are numbers (year/month/day lists).
-    if (nums.length < 3 || nums.length < sel.options.length - 2) return null;
+    if (nums.length < 3 || nums.length < items.length - 2) return null;
     return { min: Math.min(...nums), max: Math.max(...nums) };
   }
+  const optionRange = (sel) => optionListRange([...sel.options]);
 
-  const formOf = (el) => el.form || el.closest('form') || null;
+  function formOf(el) {
+    if (el.form) return el.form;
+    for (let n = el; n; n = parentOf(n)) if (n.tagName === 'FORM') return n;
+    return null;
+  }
 
   // The form being worked on: the one with the focused field, else the one with the most
   // recognised fields. Other forms on the page (newsletter, search, hidden traps) are left alone.
@@ -373,34 +560,44 @@
 
   // Checkboxes are taken only as a choice between items of the profile (□男性 □女性, □文系 □理系),
   // never a single box such as "利用規約に同意する".
-  const CHECK_SLOTS = ['gender', 'bunri'];
+  const CHECK_SLOTS = ['gender', 'bunri', 'schoolType', 'grade'];
+  const SEP_ONLY = /^[-－ー〜~/／\s]+$/;
 
   function collect() {
     grids = new WeakMap();
     ghosts = findGhosts();
     let fields = [];
     const choiceGroups = new Map();
-    for (const el of document.querySelectorAll(CONTROL)) {
+    for (const el of queryControls(document)) {
       const tag = el.tagName.toLowerCase();
-      const type = tag === 'input' ? (el.getAttribute('type') || '').toLowerCase() : tag;
+      const ariaChoice = isAriaChoice(el);
+      const ariaList = !ariaChoice && isAriaListbox(el);
+      if (!ariaChoice && !ariaList && tag !== 'input' && tag !== 'select' && tag !== 'textarea') continue;
+      const type = ariaChoice ? choiceType(el) : ariaList ? 'listbox' : tag === 'input' ? (el.getAttribute('type') || '').toLowerCase() : tag;
       if (tag === 'input' && !isChoice(el) && !TEXT_TYPES.includes(type)) continue;
       if (!enabled(el)) continue;
+      // Inline "Other" write-in box inside a radio group (e.g. Microsoft Forms / Google Forms)
+      // is not a standalone profile field.
+      if (!isChoice(el) && el.closest('[role="radiogroup"]')) continue;
       // Hidden fields are read too, only to be counted in the panel; nothing goes into them.
       const visible = seen(el);
       if (isChoice(el)) {
-        // Same name in the same form is one group; unnamed ones group by their parent.
-        const owner = (el.name ? (el.form || document) : (el.closest('label') || el).parentElement);
+        const ctype = choiceType(el);
+        // Same name in the same form is one group; ARIA radios/checkboxes and unnamed ones group by their container.
+        const owner = ariaChoice
+          ? (el.closest(ctype === 'radio' ? '[role="radiogroup"]' : '[role="group"], [role="list"]') || el.parentElement)
+          : (el.name ? (el.form || document) : (el.closest('label') || el).parentElement);
         const byName = choiceGroups.get(owner) || new Map();
         choiceGroups.set(owner, byName);
-        const id = type + ':' + el.name;
+        const id = ctype + ':' + (ariaChoice ? '' : el.name);
         const g = byName.get(id);
         if (g) { g.els.push(el); g.visible = g.visible || visible; continue; }
-        const f = { kind: type === 'radio' ? 'radio' : 'check', els: [el], tag, type, visible };
+        const f = { kind: ctype === 'radio' ? 'radio' : 'check', els: [el], tag, type: ctype, visible };
         byName.set(id, f);
         fields.push(f);
         continue;
       }
-      fields.push({ kind: tag === 'select' ? 'select' : 'text', els: [el], tag, type, visible });
+      fields.push({ kind: ariaList ? 'listbox' : tag === 'select' ? 'select' : 'text', els: [el], tag, type, visible });
     }
 
     const groups = new Map();
@@ -413,17 +610,23 @@
       if (f.kind === 'select') {
         options = [...el.options].slice(0, 60).map((o) => o.text).join(' ');
         range = optionRange(el);
+      } else if (f.kind === 'listbox') {
+        const items = listboxOpts(el).map((o) => ({ value: o.getAttribute('data-value') || '', text: o.getAttribute('aria-label') || clean(textOf(o)) }));
+        options = items.slice(0, 60).map((o) => o.text).join(' ');
+        range = optionListRange(items);
       } else if (choice) {
         options = f.els.map(radioText).join(' ');
       }
+      const rawBefore = choice ? '' : adjacentText(el, -1);
       const after = choice ? '' : adjacentText(el, 1);
+      f.rawBefore = rawBefore;
       f.clues = {
         own: choice ? '' : clean([label, el.getAttribute('title'), el.getAttribute('placeholder')].join(' ')),
         // With a real label, the text before the box is usually the previous field's leftovers.
-        before: choice || label ? '' : adjacentText(el, -1),
+        before: choice || label ? '' : rawBefore,
         after: UNIT.test(after) ? after.match(UNIT)[0] : '',
         row: info.row, near: info.near,
-        attr: [el.name, el.id].filter(Boolean).join(' '),
+        attr: [el.getAttribute('name'), el.id].filter(Boolean).join(' '),
         autocomplete: el.getAttribute('autocomplete') || '',
         options, optionRange: range, type: f.type,
       };
@@ -432,6 +635,15 @@
     }
 
     let classified = fields.map((f) => C.classify(f.clues));
+    // Split boxes joined only by "-" / "/" inside a multi-field cell (e.g. <th>現住所</th><td>〒 [ ] - [ ]<br>都道府県...</td>)
+    // inherit the left box's splittable base instead of falling back to the outer cell's "現住所".
+    for (let i = 1; i < fields.length; i++) {
+      const prev = classified[i - 1];
+      if (!prev || !C.PARTS[prev.base] || fields[i].group !== fields[i - 1].group) continue;
+      if (!fields[i].clues.own && SEP_ONLY.test(fields[i].rawBefore)) {
+        classified[i] = { base: prev.base, part: null };
+      }
+    }
     // A checkbox group that is not a profile choice is dropped as if it were not there.
     const isField = fields.map((f, i) => f.kind !== 'check' || (f.els.length >= 2 && !!classified[i] && CHECK_SLOTS.includes(classified[i].base)));
     fields = fields.filter((_, i) => isField[i]);
@@ -444,7 +656,7 @@
     fields = fields.filter((_, i) => keep[i]);
     classified = classified.filter((_, i) => keep[i]).map((r, i) => (r ? { base: r.base, part: r.part, group: fields[i].group } : null));
 
-    const slots = C.refineNames(C.refineAddress(C.assignSlots(classified)));
+    const slots = C.refineConfirm(C.refineNames(C.refineAddress(C.assignSlots(classified))), fields.map((f) => f.clues));
     const runs = C.runIds(classified);
     const keys = C.fieldKeys(fields.map((f) => ({
       tag: f.tag, name: f.els[0].name, id: f.els[0].id, path: location.pathname,
@@ -466,31 +678,51 @@
     };
   }
 
-  // keyup too: postal code lookups such as AjaxZip3 are often wired to onkeyup.
-  function fire(el) {
-    el.dispatchEvent(new Event('input', { bubbles: true }));
-    el.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true }));
-    el.dispatchEvent(new Event('change', { bubbles: true }));
+  // keyup & InputEvent too: React/Vue/Angular/Fluent UI and postal code lookups (AjaxZip3) rely on them.
+  function fire(el, text) {
+    el.dispatchEvent(new FocusEvent('focus'));
+    el.dispatchEvent(new FocusEvent('focusin', { bubbles: true, composed: true }));
+    const ev = typeof InputEvent === 'function' && text !== undefined
+      ? new InputEvent('input', { bubbles: true, composed: true, inputType: text ? 'insertText' : 'deleteContentBackward', data: text || null })
+      : new Event('input', { bubbles: true, composed: true });
+    el.dispatchEvent(ev);
+    el.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, composed: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
     el.dispatchEvent(new FocusEvent('blur'));
-    el.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
+    el.dispatchEvent(new FocusEvent('focusout', { bubbles: true, composed: true }));
   }
 
-  // Frameworks (React etc.) watch the value property on the element; the prototype setter
-  // bypasses that wrapper so the framework sees a real change.
+  // Frameworks (React etc.) watch the value property and _valueTracker on the element;
+  // resetting _valueTracker after the prototype setter guarantees React commits the change.
   function setNativeValue(el, value) {
+    const prev = el.value;
     const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : el.tagName === 'SELECT' ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
-    Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, value);
+    const desc = Object.getOwnPropertyDescriptor(proto, 'value');
+    if (desc && desc.set) desc.set.call(el, value);
+    else el.value = value;
+    if (el._valueTracker && typeof el._valueTracker.setValue === 'function') el._valueTracker.setValue(prev);
   }
 
   const isGroup = (f) => f.kind === 'radio' || f.kind === 'check';
+  function listboxSelected(el) {
+    return listboxOpts(el).find((o) => o.getAttribute('aria-selected') === 'true') || null;
+  }
   function current(f) {
-    if (isGroup(f)) return f.els.map((r, i) => (r.checked ? i + ':' + r.value : '')).filter(Boolean).join(',');
+    if (isGroup(f)) return f.els.map((r, i) => (isChecked(r) ? i + ':' + (r.value || radioText(r)) : '')).filter(Boolean).join(',');
+    if (f.kind === 'listbox') { const s = listboxSelected(f.els[0]); return s ? (s.getAttribute('data-value') ?? clean(textOf(s))) : ''; }
     return f.els[0].value;
   }
   function isEmpty(f) {
     const el = f.els[0];
-    if (isGroup(f)) return !f.els.some((r) => r.checked);
+    if (isGroup(f)) return !f.els.some(isChecked);
     if (f.kind === 'select') return el.selectedIndex <= 0 || el.value === '';
+    if (f.kind === 'listbox') {
+      const s = listboxSelected(el);
+      if (!s) return true;
+      const dv = s.getAttribute('data-value');
+      if (dv !== null) return dv === '';
+      return /^(選択|--|未選択|choose|select)/i.test(clean(textOf(s)));
+    }
     return el.value.trim() === '';
   }
   // Ours only while it still holds what we put in (decision B: a value the user changed stays).
@@ -509,12 +741,19 @@
       setNativeValue(el, el.options[i].value);
       el.selectedIndex = i;
       fire(el);
+    } else if (f.kind === 'listbox') {
+      const opts = listboxOpts(el);
+      const i = C.matchOption(opts.map((o) => ({ value: o.getAttribute('data-value') ?? clean(textOf(o)), text: o.getAttribute('aria-label') || clean(textOf(o)) })), f.slot, value);
+      if (i < 0) return 'nomatch';
+      if (el.getAttribute('aria-expanded') === 'false') el.click();
+      opts[i].click();
+      fire(el);
     } else if (isGroup(f)) {
-      const i = C.matchOption(f.els.map((r) => ({ value: r.value, text: radioText(r) })), f.slot, value);
+      const i = C.matchOption(f.els.map((r) => ({ value: r.value || r.getAttribute('data-value') || '', text: radioText(r) })), f.slot, value);
       if (i < 0) return 'nomatch';
       // A checkbox pair may already have the other box ticked by us; only one stays.
-      if (f.kind === 'check') f.els.forEach((r, k) => { if (k !== i && r.checked) r.click(); });
-      if (!f.els[i].checked) f.els[i].click();
+      if (f.kind === 'check') f.els.forEach((r, k) => { if (k !== i && isChecked(r)) r.click(); });
+      if (!isChecked(f.els[i])) f.els[i].click();
       fire(f.els[i]);
     } else {
       // Decision C: a value that does not fit is not cut short; the field is left for the user.
@@ -522,17 +761,18 @@
       const fit = C.fitLength(f.slot, value, el.maxLength);
       if (fit == null) return 'toolong';
       setNativeValue(el, fit);
-      fire(el);
+      fire(el, fit);
     }
     state.filled.set(el, current(f));
     return 'filled';
   }
 
   function clearField(f) {
-    if (isGroup(f)) f.els.forEach((r) => { r.checked = false; });
+    if (isGroup(f)) f.els.forEach((r) => { if (r.tagName === 'INPUT') r.checked = false; else if (isChecked(r)) r.click(); });
     else if (f.kind === 'select') f.els[0].selectedIndex = 0;
+    else if (f.kind === 'listbox') { const first = listboxOpts(f.els[0])[0]; if (first) first.click(); }
     else setNativeValue(f.els[0], '');
-    fire(f.els[0]);
+    fire(f.els[0], '');
     state.filled.delete(f.els[0]);
   }
 
@@ -565,9 +805,10 @@
   // ---- storage ----------------------------------------------------------------------
 
   async function load() {
-    const got = await chrome.storage.local.get(['profile', 'sites']);
+    const got = await chrome.storage.local.get(['profile', 'sites', 'settings']);
     state.profile = C.sanitizeProfile(got.profile);
     state.sites = C.sanitizeSites(got.sites);
+    state.settings = C.sanitizeSettings(got.settings);
   }
   async function saveSiteMap() {
     await chrome.storage.local.set({ sites: state.sites });
@@ -688,7 +929,7 @@
     const details = el('details');
     const list = el('ul');
     details.append(el('summary', null, '入れた項目'), list);
-    const note = el('p', { class: 'note' }, '緑の実線は入れた欄、青い点の枠はクリック待ちの欄、茶色の点線は入らなかった欄です。生年月日・住所・電話は、見えない欄に入らないよう、聞いてから入れます。送信の前に見直してください。');
+    const note = el('p', { class: 'note' }, '緑の実線は入れた欄、茶色の点線は入らなかった欄です。送信の前に見直してください。');
     const sel = el('div', { class: 'sel' });
     const selInfo = el('p', { class: 'selinfo', 'aria-live': 'polite' }, DEFAULT_SELINFO);
     const select = el('select', { 'aria-label': '選んだ欄に入れる項目' });
@@ -731,7 +972,7 @@
     select.addEventListener('change', trusted(() => preview(select.value)));
     apply.addEventListener('click', trusted(() => { if (apply.getAttribute('aria-disabled') !== 'true') onPick(select.value); }));
     reset.addEventListener('click', trusted(onReset));
-    return { host, box, short, toggle, sum, todo, next, nextNote, list, selInfo, select, apply, msg, askBox, askText, askHint, ok };
+    return { host, box, short, toggle, sum, todo, next, nextNote, list, note, selInfo, select, apply, msg, askBox, askText, askHint, ok };
   }
 
   function counts() {
@@ -775,7 +1016,10 @@
     ].join('');
     const left = c.click + c.choose + c.missed;
     p.next.setAttribute('aria-disabled', left ? 'false' : 'true');
-    p.nextNote.textContent = left ? 'クリック待ち・入らなかった欄へ順に移ります' : '見直す欄はありません';
+    p.nextNote.textContent = left ? (c.click ? 'クリック待ち・入らなかった欄へ順に移ります' : '入らなかった欄へ順に移ります') : '見直す欄はありません';
+    p.note.textContent = state.settings && state.settings.confirmClick
+      ? '緑の実線は入れた欄、青い点の枠はクリック待ちの欄、茶色の点線は入らなかった欄です。慎重モード中は生年月日・住所・電話を聞いてから入れます。送信の前に見直してください。'
+      : '緑の実線は入れた欄、茶色の点線は入らなかった欄です。送信の前に見直してください。';
     p.list.textContent = '';
     const names = [...new Set(state.fields.filter((f) => f.status === 'filled').map((f) => C.SLOTS[f.slot]))];
     for (const name of names) p.list.append(el('li', null, name));
@@ -819,7 +1063,8 @@
   // test hook uses the label route for text boxes.
   function fieldOf(target) {
     return state.fields.find((f) => f.els.includes(target) ||
-      (isGroup(f) && f.els.some((r) => [...(r.labels || [])].some((l) => l.contains(target)))));
+      (f.kind === 'listbox' && f.els[0].contains(target)) ||
+      (isGroup(f) && f.els.some((r) => r.contains(target) || [...(r.labels || [])].some((l) => l.contains(target)))));
   }
 
   // The field the user pressed with the pointer: the event's own target, at a point inside it.
@@ -829,12 +1074,14 @@
   // are only selected, never filled by this.
   function pressedField(e) {
     if (e.type === 'click' && e.detail === 0) return null;
-    const f = fieldOf(e.target);
+    const target = (e.composedPath && e.composedPath()[0]) || e.target;
+    const f = fieldOf(target);
     if (!f) return null;
     if (isGroup(f)) return f;
-    const r = e.target.getBoundingClientRect();
+    const box = f.kind === 'listbox' ? f.els[0] : target;
+    const r = box.getBoundingClientRect();
     const inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
-    return f.els[0] === e.target && inside ? f : null;
+    return (f.els[0] === target || (f.kind === 'listbox' && f.els[0].contains(target))) && inside ? f : null;
   }
 
   // Plan 2: birth, address and phone go only into a field the user pressed, with the other
@@ -847,9 +1094,10 @@
   // The question names the item in our words, so a press on a decoy that asks for 携帯電話
   // shows the user what is going on. The visibility checks stay, to refuse plain traps early.
   const onUserPointer = trusted((e) => {
+    const target = (e.composedPath && e.composedPath()[0]) || e.target;
     // A press anywhere but on the asked field or on our panel (the host, from outside) closes
     // the question, so it cannot wait for a later click.
-    if (e.type === 'pointerdown' && state.ask && state.panel && e.target !== state.panel.host && !state.ask.f.els.includes(e.target)) closeAsk();
+    if (e.type === 'pointerdown' && state.ask && state.panel && e.target !== state.panel.host && !state.ask.f.els.includes(target)) closeAsk();
     const f = pressedField(e);
     if (!f) return;
     if (e.type === 'pointerdown') select(f);
@@ -1101,14 +1349,20 @@
       f.mapped = hasOwn(siteMap, f.key);
       f.slot = f.mapped ? siteMap[f.key] : f.auto;
     }
+    // Snapshot emptiness before filling anything: on sites like Sonar ATS (nttdata.snar.jp),
+    // filling current address fires onchange handlers (msbSetKAddress) that copy current address
+    // into home address mid-loop, which would otherwise make home address look pre-filled ('kept').
+    const wasEmpty = new Map(state.fields.map((f) => [f, isEmpty(f)]));
     // Decision A: a split field (姓+名, 郵便番号 3+4) with any box the user filled is left alone whole.
-    const keptRuns = new Set(state.fields.filter((f) => f.run != null && !isEmpty(f) && !isOurs(f)).map((f) => f.run));
+    const keptRuns = new Set(state.fields.filter((f) => f.run != null && !wasEmpty.get(f) && !isOurs(f)).map((f) => f.run));
+    const cautious = !!(state.settings && state.settings.confirmClick);
     for (const f of state.fields) {
-      if (!isEmpty(f) && !isOurs(f)) f.status = 'kept';
+      if (!wasEmpty.get(f) && !isOurs(f)) f.status = 'kept';
       else if (!f.mapped && f.run != null && keptRuns.has(f.run)) f.status = 'kept';
-      // Plan 2, also for an item chosen for this site: it waits for the user's click. Gender
-      // (a radio or checkbox group) is the user's own choice: nothing is put in.
-      else if (C.needsClick(f.slot) && !isOurs(f)) f.status = isGroup(f) ? 'choose' : 'click';
+      // Optional cautious mode (Plan 2): birth, gender, address and phone wait for the user's click.
+      // By default (cautious === false), all visible fields fill immediately in one shot.
+      else if (cautious && C.needsClick(f.slot) && !isOurs(f)) f.status = isGroup(f) ? 'choose' : 'click';
+      else if (!isEmpty(f) && !isOurs(f) && C.valueFor(f.slot, state.profile, hintsOf(f)) == null) f.status = 'nodata';
       else f.status = fillField(f);
     }
     // Whether each click-to-fill box is plainly visible now; a press only fills one that was (S2).

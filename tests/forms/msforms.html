@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>テスト: Microsoft Forms 構造（内側スクロール・formなし・深いradiogroup）</title>
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; font-family: sans-serif; }
+  #content-root { height: 100vh; overflow: hidden; }
+  #form-main-content1 { height: 100vh; overflow-x: hidden; overflow-y: auto; padding: 16px; box-sizing: border-box; max-width: 440px; }
+  [data-automation-id="questionItem"] { margin: 16px 0; padding: 10px; border: 1px solid #e0e0e0; border-radius: 6px; }
+  .sub { font-size: 12px; color: #555; margin: 4px 0 8px; }
+  .spacer { height: 500px; }
+  label { display: block; margin: 4px 0; }
+  #result { white-space: pre; background: #ffe; padding: 8px; }
+</style>
+</head>
+<body>
+<!-- Mirrors the real Microsoft Forms DOM: no <form>, outer overflow:hidden shell + inner
+     overflow-x:hidden/overflow-y:auto scroll container, aria-labelledby on inputs & radiogroups,
+     8-level-deep radio inputs, inline "Other" textInput inside radiogroup, and below-the-fold fields. -->
+<div id="content-root">
+  <div id="form-main-content1">
+    <div role="main">
+      <div id="question-list" role="region">
+
+        <div data-automation-id="questionItem">
+          <div id="QuestionId_q2">
+            <div><span data-automation-id="questionTitle"><span role="heading" aria-level="2"><span>2.</span><span>氏名を教えてください</span></span></span></div>
+            <div class="sub" data-automation-id="questionSubTitle">例）富士通　太郎</div>
+          </div>
+          <div><div class="lrp-text-container"><span>
+            <input id="q2" data-automation-id="textInput" aria-label="単一行テキスト" aria-labelledby="QuestionId_q2 QuestionInfo_q2" placeholder="回答を入力してください" data-expect="山田　太郎">
+          </span></div></div>
+        </div>
+
+        <div data-automation-id="questionItem">
+          <div id="QuestionId_q3">
+            <div><span data-automation-id="questionTitle"><span role="heading" aria-level="2"><span>3.</span><span>氏名のフリガナを教えてください</span></span></span></div>
+            <div class="sub" data-automation-id="questionSubTitle">例）フジツウ　タロウ</div>
+          </div>
+          <div><div class="lrp-text-container"><span>
+            <input id="q3" data-automation-id="textInput" aria-label="単一行テキスト" aria-labelledby="QuestionId_q3 QuestionInfo_q3" placeholder="回答を入力してください" data-expect="ヤマダ　タロウ">
+          </span></div></div>
+        </div>
+
+        <div data-automation-id="questionItem">
+          <div id="QuestionId_q4">
+            <div><span data-automation-id="questionTitle"><span role="heading" aria-level="2"><span>4.</span><span>あなたの性別を教えてください</span></span></span></div>
+          </div>
+          <div>
+            <div role="radiogroup" aria-labelledby="QuestionId_q4 QuestionInfo_q4">
+              <div>
+                <div data-automation-id="choiceItem"><div><label><span data-automation-id="radio"><input type="radio" role="radio" name="q4" id="q4_m" data-click data-expect="checked"></span><span>男性</span></label></div></div>
+                <div data-automation-id="choiceItem"><div><label><span data-automation-id="radio"><input type="radio" role="radio" name="q4" id="q4_f" data-expect=""></span><span>女性</span></label></div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div data-automation-id="questionItem">
+          <div id="QuestionId_q9">
+            <div><span data-automation-id="questionTitle"><span role="heading" aria-level="2"><span>9.</span><span>文理区分を教えてください</span></span></span></div>
+          </div>
+          <div>
+            <div role="radiogroup" aria-labelledby="QuestionId_q9 QuestionInfo_q9">
+              <div>
+                <div data-automation-id="choiceItem"><div><label><span data-automation-id="radio"><input type="radio" role="radio" name="q9" id="q9_b" data-expect=""></span><span>文系</span></label></div></div>
+                <div data-automation-id="choiceItem"><div><label><span data-automation-id="radio"><input type="radio" role="radio" name="q9" id="q9_r" data-expect="checked"></span><span>理系</span></label></div></div>
+                <div data-automation-id="choiceItem"><div><label><span data-automation-id="radio"><input type="radio" role="radio" name="q9" id="q9_n" data-expect=""></span><span>指定なし（不明）</span></label></div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Radio group with inline "Other" text input: the "Other" box must NOT be filled -->
+        <div data-automation-id="questionItem">
+          <div id="QuestionId_q10">
+            <div><span data-automation-id="questionTitle"><span role="heading" aria-level="2"><span>10.</span><span>卒業年月を教えてください</span></span></span></div>
+          </div>
+          <div>
+            <div role="radiogroup" aria-labelledby="QuestionId_q10 QuestionInfo_q10">
+              <div>
+                <div data-automation-id="choiceItem"><div><label><span data-automation-id="radio"><input type="radio" role="radio" name="q10" id="q10_27" data-expect="checked"></span><span>2027年3月に卒業（修了）見込み</span></label></div></div>
+              </div>
+              <div>
+                <label>
+                  <span data-automation-id="radio"><input type="radio" role="radio" name="q10" id="q10_o" aria-label="その他の回答" data-expect=""></span>
+                  <div><span><input id="q10_other" data-automation-id="textInput" aria-label="その他の回答" placeholder="その他" data-expect=""></span></div>
+                </label>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Degree level question: must NOT be treated as graduation date -->
+        <div data-automation-id="questionItem">
+          <div id="QuestionId_q11">
+            <div><span data-automation-id="questionTitle"><span role="heading" aria-level="2"><span>11.</span><span>卒業・修了予定の過程を教えてください</span></span></span></div>
+          </div>
+          <div>
+            <div role="radiogroup" aria-labelledby="QuestionId_q11 QuestionInfo_q11">
+              <div>
+                <div data-automation-id="choiceItem"><div><label><span data-automation-id="radio"><input type="radio" role="radio" name="q11" id="q11_1" data-expect=""></span><span>学士課程（大学卒）</span></label></div></div>
+                <div data-automation-id="choiceItem"><div><label><span data-automation-id="radio"><input type="radio" role="radio" name="q11" id="q11_2" data-expect=""></span><span>修士課程</span></label></div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Push Q12-Q14 far below the inner scroll container's initial viewport -->
+        <div class="spacer"></div>
+
+        <div data-automation-id="questionItem">
+          <div id="QuestionId_q5">
+            <div><span data-automation-id="questionTitle"><span role="heading" aria-level="2"><span>5.</span><span>現在在籍している学校名を教えてください</span></span></span></div>
+          </div>
+          <div><div class="lrp-text-container"><span>
+            <input id="q5" data-automation-id="textInput" aria-label="単一行テキスト" aria-labelledby="QuestionId_q5 QuestionInfo_q5" placeholder="回答を入力してください" data-expect="架空大学">
+          </span></div></div>
+        </div>
+
+        <div data-automation-id="questionItem">
+          <div id="QuestionId_q6">
+            <div><span data-automation-id="questionTitle"><span role="heading" aria-level="2"><span>6.</span><span>現在所属している、学部もしくは研究科名を教えてください</span></span></span></div>
+          </div>
+          <div><div class="lrp-text-container"><span>
+            <input id="q6" data-automation-id="textInput" aria-label="単一行テキスト" aria-labelledby="QuestionId_q6 QuestionInfo_q6" placeholder="回答を入力してください" data-expect="工学部">
+          </span></div></div>
+        </div>
+
+        <div data-automation-id="questionItem">
+          <div id="QuestionId_q7">
+            <div><span data-automation-id="questionTitle"><span role="heading" aria-level="2"><span>7.</span><span>現在所属している、学科もしくは専攻科名を教えてください</span></span></span></div>
+          </div>
+          <div><div class="lrp-text-container"><span>
+            <input id="q7" data-automation-id="textInput" aria-label="単一行テキスト" aria-labelledby="QuestionId_q7 QuestionInfo_q7" placeholder="回答を入力してください" data-expect="情報工学科">
+          </span></div></div>
+        </div>
+
+        <div data-automation-id="questionItem">
+          <div id="QuestionId_q12">
+            <div><span data-automation-id="questionTitle"><span role="heading" aria-level="2"><span>12.</span><span>ご連絡先（メールアドレス）を教えてください</span></span></span></div>
+            <div class="sub" data-automation-id="questionSubTitle">例）xxxx@gmail.com（半角入力のみ）</div>
+          </div>
+          <div><div class="lrp-text-container"><span>
+            <input id="q12" data-automation-id="textInput" aria-label="単一行テキスト" aria-labelledby="QuestionId_q12 QuestionInfo_q12" placeholder="メールを入力してください" data-expect="taro@example.com">
+          </span></div></div>
+        </div>
+
+        <div data-automation-id="questionItem">
+          <div id="QuestionId_q13">
+            <div><span data-automation-id="questionTitle"><span role="heading" aria-level="2"><span>13.</span><span>ご連絡先（メールアドレス）を教えてください（確認用）</span></span></span></div>
+          </div>
+          <div><div class="lrp-text-container"><span>
+            <input id="q13" data-automation-id="textInput" aria-label="単一行テキスト" aria-labelledby="QuestionId_q13 QuestionInfo_q13" placeholder="メールを入力してください" data-expect="taro@example.com">
+          </span></div></div>
+        </div>
+
+        <div data-automation-id="questionItem">
+          <div id="QuestionId_q14">
+            <div><span data-automation-id="questionTitle"><span role="heading" aria-level="2"><span>14.</span><span>ご連絡先（電話番号）を教えてください</span></span></span></div>
+            <div class="sub" data-automation-id="questionSubTitle">※当日トラブルが生じた際や、何か確認事項がある際に利用いたします（ハイフンは不要です）</div>
+          </div>
+          <div><div class="lrp-text-container"><span>
+            <input id="q14" data-automation-id="textInput" aria-label="単一行テキスト" aria-labelledby="QuestionId_q14 QuestionInfo_q14" placeholder="値は数値にする必要があります" data-click data-expect="09012345678">
+          </span></div></div>
+        </div>
+
+      </div>
+      <pre id="result">running</pre>
+    </div>
+  </div>
+</div>
+<script src="harness.js"></script>
+<script src="../../src/core.js"></script>
+<script src="../../src/fill.js"></script>
+</body>
+</html>

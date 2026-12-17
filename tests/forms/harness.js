@@ -13,7 +13,12 @@
     homePostal: '530-0001', homePref: '大阪府', homeCity: '大阪市北区', homeStreet: '梅田1-1-1', homeTel: '06-1111-2222',
   };
   const opts = document.currentScript.dataset;
-  const store = { profile: opts.empty ? {} : PROFILE, sites: JSON.parse(opts.sites || '{}') };
+  const cautious = new URLSearchParams(location.search).has('cautious') || !!opts.cautious;
+  const store = {
+    profile: opts.empty ? {} : PROFILE,
+    sites: JSON.parse(opts.sites || '{}'),
+    settings: { confirmClick: cautious },
+  };
   globalThis.chrome = {
     // Tells fill.js it runs on a test page (no isolated world): the panel stays inspectable.
     __fake: true,
@@ -37,17 +42,22 @@
 
   function actual(el) {
     if (el.type === 'radio' || el.type === 'checkbox') return el.checked ? 'checked' : '';
+    const role = el.getAttribute('role');
+    if (role === 'radio' || role === 'checkbox') return el.getAttribute('aria-checked') === 'true' ? 'checked' : '';
+    if (role === 'listbox') {
+      const s = el.querySelector('[role="option"][aria-selected="true"]');
+      return s ? (s.getAttribute('data-value') ?? s.textContent.trim()) : '';
+    }
     return el.value;
   }
 
-  // [data-click] fields get their value only once the user clicks them (plan 2); until then
-  // an empty one is counted as waiting, not as a failure.
+  // In cautious mode (?cautious), [data-click] fields wait for a click; in default mode all fill at once.
   globalThis.__check = function () {
     const rows = [];
     for (const el of document.querySelectorAll('[data-expect]')) {
       const want = el.dataset.expect;
       const got = actual(el);
-      const waiting = el.hasAttribute('data-click') && got === '';
+      const waiting = cautious && el.hasAttribute('data-click') && got === '';
       rows.push({ id: el.id || el.name, want, got, ok: want === got || waiting, waiting });
     }
     const failed = rows.filter((r) => !r.ok);

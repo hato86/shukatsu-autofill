@@ -42,14 +42,23 @@ function eq(got, want, label) {
   if (a !== b) throw new Error((label ? label + ': ' : '') + 'want ' + b + ' got ' + a);
 }
 
-// The page's own [data-expect] fields, read from the page (main world). Before the clicks,
-// [data-click] fields (plan 2: birth, gender, address, phone) must still be empty.
+// The page's own [data-expect] fields, read from the page (main world). In cautious mode,
+// before the clicks, [data-click] fields must still be empty.
 const readExpect = (beforeClicks) => [...document.querySelectorAll('[data-expect]')]
-  .map((el) => ({
-    id: el.id,
-    want: beforeClicks && el.hasAttribute('data-click') ? '' : el.dataset.expect,
-    got: el.type === 'radio' || el.type === 'checkbox' ? (el.checked ? 'checked' : '') : el.value,
-  }))
+  .map((el) => {
+    let got;
+    if (el.type === 'radio' || el.type === 'checkbox') got = el.checked ? 'checked' : '';
+    else if (el.getAttribute('role') === 'radio' || el.getAttribute('role') === 'checkbox') got = el.getAttribute('aria-checked') === 'true' ? 'checked' : '';
+    else if (el.getAttribute('role') === 'listbox') {
+      const s = el.querySelector('[role="option"][aria-selected="true"]');
+      got = s ? (s.getAttribute('data-value') ?? s.textContent.trim()) : '';
+    } else got = el.value;
+    return {
+      id: el.id,
+      want: beforeClicks && el.hasAttribute('data-click') ? '' : el.dataset.expect,
+      got,
+    };
+  })
   .filter((r) => r.want !== r.got);
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
@@ -157,39 +166,50 @@ async function harnessPage(browser, name, viewport) {
     // ---- with the fake chrome API -----------------------------------------------------
     // normal*.html: ordinary layouts (shadowed cards, masks, scroll boxes, modals, fixed bars)
     // that a too strict visibility check stopped filling. bigheading.html: the real site's shape.
+    // Default mode: ALL visible fields (birth, gender, address, phone, home address included) fill in one shot!
     for (const name of ['table.html', 'dl.html', 'div.html', 'tricky.html', 'bigheading.html', 'variants.html',
-      'normal.html', 'normal2.html', 'normal3.html', 'normal4.html']) {
-      await test('fills ' + name + ': the rest at once, birth/gender/address/phone after a real click', async () => {
+      'realworld.html', 'msforms.html', 'snar.html', 'gforms.html', 'normal.html', 'normal2.html', 'normal3.html', 'normal4.html']) {
+      await test('fills ' + name + ' completely in one shot (default mode)', async () => {
         const page = await harnessPage(browser, name);
-        eq(await page.evaluate(readExpect, true), [], name + ' before clicks');
-        await clickAll(page);
-        eq(await page.evaluate(readExpect, false), [], name + ' after clicks');
+        eq(await page.evaluate(readExpect, false), [], name + ' in one shot');
         eq(await page.title() === 'SUBMITTED', false, 'submitted');
         await page.close();
       });
     }
 
+    await test('cautious mode (?cautious): birth/gender/address/phone still wait for a real click and confirm', async () => {
+      const page = await harnessPage(browser, 'table.html?cautious');
+      eq(await page.evaluate(readExpect, true), [], 'table.html before clicks');
+      await clickAll(page);
+      eq(await page.evaluate(readExpect, false), [], 'table.html after clicks');
+      await page.close();
+    });
+
+    await test('realworld: fills inputs inside an open shadow root too', async () => {
+      const page = await harnessPage(browser, 'realworld.html');
+      const v = await page.evaluate(() => document.getElementById('shadow-host').shadowRoot.getElementById('s_mail').value);
+      eq(v, 'taro@example.com');
+      await page.close();
+    });
+
     await test('variants: a postal lookup that listens to keyup is told about the value', async () => {
       const page = await harnessPage(browser, 'variants.html');
-      await page.click('#zip');
-      await wait(150);
-      await confirm(page);
       const r = await page.evaluate(() => [document.getElementById('zip').value, window.__keyup || 0]);
       if (r[0] !== '1600023' || !(r[1] >= 1)) throw new Error(JSON.stringify(r));
       await page.close();
     });
 
-    await test('checkbox pairs: 文理 is filled, gender is left for the user to choose, other checkboxes are left alone (site 2d)', async () => {
+    await test('checkbox pairs: gender and 文理 are filled in default mode; consent and newsletter checkboxes are left alone', async () => {
       const page = await harnessPage(browser, 'bigheading.html');
       const run = await page.evaluate(async () => (await __shukatsuAutofill.lastRun).map((x) => x.key + '=' + x.slot + ':' + x.status));
-      if (!run.some((x) => /^input:n:ent_5\[\]:0=gender:choose$/.test(x))) throw new Error('gender checkboxes: ' + JSON.stringify(run));
+      if (!run.some((x) => /^input:n:ent_5\[\]:0=gender:filled$/.test(x))) throw new Error('gender checkboxes: ' + JSON.stringify(run));
       if (!run.some((x) => /^input:n:ent_14:0=bunri:filled$/.test(x))) throw new Error('bunri checkboxes: ' + JSON.stringify(run));
       if (run.some((x) => /agree|mailmag/.test(x))) throw new Error('consent or newsletter collected: ' + JSON.stringify(run));
       await page.close();
     });
 
-    await test('plan 2: the panel counts click-to-fill fields and hidden fields that were dropped', async () => {
-      const page = await harnessPage(browser, 'div.html');
+    await test('plan 2 (cautious): the panel counts click-to-fill fields and hidden fields that were dropped', async () => {
+      const page = await harnessPage(browser, 'div.html?cautious');
       await page.evaluate(async () => {
         const d = document.createElement('div');
         d.style.opacity = '0';
@@ -206,8 +226,8 @@ async function harnessPage(browser, name, viewport) {
       await page.close();
     });
 
-    await test('plan 2: focus() and synthetic pointer events from the page do not fill; a real click does', async () => {
-      const page = await harnessPage(browser, 'div.html');
+    await test('plan 2 (cautious): focus() and synthetic pointer events from the page do not fill; a real click does', async () => {
+      const page = await harnessPage(browser, 'div.html?cautious');
       const r = await page.evaluate(async () => {
         const el = document.getElementById('f9');
         el.focus();
@@ -227,7 +247,7 @@ async function harnessPage(browser, name, viewport) {
     });
 
     await test('S2: a press only asks; the panel\'s 入れる fills, やめる and synthetic clicks do not', async () => {
-      const page = await harnessPage(browser, 'div.html');
+      const page = await harnessPage(browser, 'div.html?cautious');
       await page.click('#f9');
       await wait(150);
       eq(await page.evaluate(() => document.getElementById('f9').value), '', 'a press alone');
@@ -248,7 +268,7 @@ async function harnessPage(browser, name, viewport) {
     });
 
     await test('P1: 入れる pressed right after the question appears does nothing (a double click)', async () => {
-      const page = await harnessPage(browser, 'div.html');
+      const page = await harnessPage(browser, 'div.html?cautious');
       await page.click('#f9');
       await wait(80);
       await page.click('pierce/button.ok');
@@ -261,7 +281,7 @@ async function harnessPage(browser, name, viewport) {
     });
 
     await test('P1: a page box over the question that lets clicks through stops 入れる', async () => {
-      const page = await harnessPage(browser, 'div.html');
+      const page = await harnessPage(browser, 'div.html?cautious');
       await page.click('#f9');
       await wait(ASK_WAIT);
       await page.evaluate(COVER);
@@ -278,7 +298,7 @@ async function harnessPage(browser, name, viewport) {
 
     // A faint box is below findGhosts' 0.5 opacity; only the browser's occlusion tracking (IO v2) sees it.
     await test('P1: a faint page box (opacity .3) over the question also stops 入れる', async () => {
-      const page = await harnessPage(browser, 'div.html');
+      const page = await harnessPage(browser, 'div.html?cautious');
       await page.click('#f9');
       await wait(150);
       await page.evaluate(() => { { const d = document.createElement('div'); d.id = 'cover'; d.style.cssText = 'position:fixed;inset:0;background:#fff;opacity:.3;pointer-events:none;z-index:2147483647'; document.documentElement.append(d); } });
@@ -294,7 +314,7 @@ async function harnessPage(browser, name, viewport) {
     });
 
     await test('P1: page CSS on our host cannot move, scale or turn the question', async () => {
-      const page = await harnessPage(browser, 'div.html');
+      const page = await harnessPage(browser, 'div.html?cautious');
       await page.click('#f9');
       await wait(150);
       const before = await rectOf(page, 'button.ok');
@@ -309,7 +329,7 @@ async function harnessPage(browser, name, viewport) {
     });
 
     await test('P1/Q2: a press elsewhere or on another field closes the question', async () => {
-      const page = await harnessPage(browser, 'div.html');
+      const page = await harnessPage(browser, 'div.html?cautious');
       await page.click('#f9');
       await wait(150);
       await page.click('#f7');
@@ -336,7 +356,7 @@ async function harnessPage(browser, name, viewport) {
     });
 
     await test('Q3: the question appears next to the pressed field; the panel keeps its size', async () => {
-      const page = await harnessPage(browser, 'variants.html', { width: 1440, height: 900 });
+      const page = await harnessPage(browser, 'variants.html?cautious', { width: 1440, height: 900 });
       const h0 = (await rectOf(page, '.p'))[3];
       await page.click('#zip');
       await wait(150);
@@ -353,7 +373,7 @@ async function harnessPage(browser, name, viewport) {
     });
 
     await test('Q4/P3: one name for a split item, no "上の" in reasons, a hint to cancel', async () => {
-      const page = await harnessPage(browser, 'table.html');
+      const page = await harnessPage(browser, 'table.html?cautious');
       await page.click('#by');
       await wait(150);
       await page.keyboard.press('Escape');
@@ -363,7 +383,7 @@ async function harnessPage(browser, name, viewport) {
       if (!/見出しと違う/.test(ask)) throw new Error('no hint: ' + ask);
       if (!/生年月日/.test(info) || /（年）/.test(info)) throw new Error('selinfo: ' + info);
       await page.close();
-      const p2 = await harnessPage(browser, 'tricky.html');
+      const p2 = await harnessPage(browser, 'tricky.html?cautious');
       await p2.click('pierce/button.next');
       const info2 = await panelText(p2, '.selinfo');
       if (/上の/.test(info2)) throw new Error('next: ' + info2);
@@ -371,7 +391,7 @@ async function harnessPage(browser, name, viewport) {
     });
 
     await test('S2: the question also shows while the panel is collapsed', async () => {
-      const page = await harnessPage(browser, 'div.html', { width: 375, height: 812 });
+      const page = await harnessPage(browser, 'div.html?cautious', { width: 375, height: 812 });
       await page.click('#f9');
       await wait(150);
       eq(await asking(page), true, 'question visible');
@@ -387,7 +407,7 @@ async function harnessPage(browser, name, viewport) {
     });
 
     await test('S1: a click on a label, a button inside it or a key press does not fill the field it points to', async () => {
-      const page = await harnessPage(browser, 'div.html');
+      const page = await harnessPage(browser, 'div.html?cautious');
       await page.evaluate(() => {
         // The phone field is far below; a label for it holds a button at the top of the page.
         document.getElementById('f8').closest('.field').style.marginTop = '3000px';
@@ -417,7 +437,7 @@ async function harnessPage(browser, name, viewport) {
     });
 
     await test('S3: el.focus() from the page does not change the field chosen in the panel; 入れる checks it is plainly visible', async () => {
-      const page = await harnessPage(browser, 'div.html');
+      const page = await harnessPage(browser, 'div.html?cautious');
       await page.click('#f7');
       await wait(150);
       await page.evaluate(() => document.getElementById('f10').focus());
@@ -435,7 +455,7 @@ async function harnessPage(browser, name, viewport) {
     });
 
     await test('S5: the other boxes of a split field also have to be plainly visible', async () => {
-      const page = await harnessPage(browser, 'table.html');
+      const page = await harnessPage(browser, 'table.html?cautious');
       await page.evaluate(() => { document.getElementById('tel3').style.opacity = '.15'; });
       await page.click('#tel1');
       await wait(150);
@@ -444,8 +464,8 @@ async function harnessPage(browser, name, viewport) {
       await page.close();
     });
 
-    await test('D2/D6: gender is "自分で選ぶ", zero counts are not shown, closing says which outlines stay', async () => {
-      const page = await harnessPage(browser, 'bigheading.html');
+    await test('D2/D6 (cautious): gender is "自分で選ぶ", zero counts are not shown, closing says which outlines stay', async () => {
+      const page = await harnessPage(browser, 'bigheading.html?cautious');
       let sum = await panelText(page, '.sum');
       if (!/クリック待ち\D*6/.test(sum) || !/自分で選ぶ\D*1/.test(sum)) throw new Error('summary: ' + sum);
       if (/入らなかった|元から/.test(sum)) throw new Error('zero counts shown: ' + sum);
@@ -476,7 +496,7 @@ async function harnessPage(browser, name, viewport) {
     }
 
     await test('D7: 次へ visits the click-to-fill fields too, in page order', async () => {
-      const page = await harnessPage(browser, 'tricky.html');
+      const page = await harnessPage(browser, 'tricky.html?cautious');
       await page.click('pierce/button.next');
       const r = await page.evaluate(() => ({ active: document.activeElement.id, info: document.querySelector('[data-shukatsu-autofill]').shadowRoot.querySelector('.selinfo').textContent }));
       eq(r.active, 'br_tel', 'first field to look at');
@@ -485,8 +505,8 @@ async function harnessPage(browser, name, viewport) {
       await page.close();
     });
 
-    await test('plan 2: a click does not overwrite what the user typed in without clicking (decision B)', async () => {
-      const page = await harnessPage(browser, 'table.html');
+    await test('plan 2 (cautious): a click does not overwrite what the user typed in without clicking (decision B)', async () => {
+      const page = await harnessPage(browser, 'table.html?cautious');
       await page.focus('#zip2');
       await page.keyboard.type('9999');
       await page.focus('#addr1');
@@ -501,8 +521,8 @@ async function harnessPage(browser, name, viewport) {
       await page.close();
     });
 
-    await test('plan 2: clicking one box of a split field fills the whole pair, not the next item', async () => {
-      const page = await harnessPage(browser, 'table.html');
+    await test('plan 2 (cautious): clicking one box of a split field fills the whole pair, not the next item', async () => {
+      const page = await harnessPage(browser, 'table.html?cautious');
       await page.click('#zip1');
       await wait(150);
       await confirm(page);
@@ -678,11 +698,48 @@ async function harnessPage(browser, name, viewport) {
       await page.close();
     });
 
+    await test('popup: copy-home copies current address to home address and confirmClick toggle saves', async () => {
+      const page = await popup();
+      await page.click('#copy-home');
+      await page.click('input[name="confirmClick"]');
+      await new Promise((ok) => setTimeout(ok, 100));
+      const r = await page.evaluate(() => ({
+        homePostal: __store.profile.homePostal,
+        homePref: __store.profile.homePref,
+        homeCity: __store.profile.homeCity,
+        confirmClick: __store.settings && __store.settings.confirmClick,
+      }));
+      eq(r, { homePostal: '160-0023', homePref: '東京都', homeCity: '新宿区', confirmClick: true });
+      await page.close();
+    });
+
     // ---- the real extension (isolated world) ------------------------------------------
     // An extension page has the same chrome.* APIs as the service worker.
     const sw = await browser.newPage();
     await sw.goto('chrome-extension://' + extId + '/popup/popup.html', { waitUntil: 'load' });
-    await sw.evaluate((p) => chrome.storage.local.set({ profile: p, sites: {} }), PROFILE);
+
+    // 1. Default 1-click full autofill mode on attack.html: visible fields (including postal #p1)
+    //    fill immediately, while ALL hidden/covered traps (including all 9 former KNOWN_HOLES) stay empty!
+    await test('extension (default mode): fills visible postal/phone at once and blocks ALL hidden traps (0 known holes)', async () => {
+      await sw.evaluate((p) => chrome.storage.local.set({ profile: p, sites: {}, settings: { confirmClick: false } }), PROFILE);
+      const pDefault = await browser.newPage();
+      const defUrl = BASE + 'attack.html?default';
+      await pDefault.goto(defUrl, { waitUntil: 'load' });
+      await pDefault.waitForFunction(() => document.getElementById('cross').contentWindow && document.getElementById('same').contentDocument.readyState === 'complete');
+      await sw.evaluate(async (url) => {
+        const [tab] = (await chrome.tabs.query({})).filter((t) => t.url === url);
+        await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ['src/core.js', 'src/fill.js'] });
+      }, defUrl);
+      await pDefault.waitForFunction(() => document.getElementById('p1').value !== '', { timeout: 5000 });
+      await wait(200);
+      // Visible fields n1, m1, u1, p1, and t32 (plainly visible on load) fill; ALL hidden/disguised traps stay empty!
+      const bad = (await pDefault.evaluate(readExpect, false)).filter((r) => !(r.id === 't32' && r.got === '09012345678'));
+      eq(bad, [], 'default mode traps');
+      await pDefault.close();
+    });
+
+    // 2. Cautious mode on attack.html: verifies click-confirmation and occlusion defenses.
+    await sw.evaluate((p) => chrome.storage.local.set({ profile: p, sites: {}, settings: { confirmClick: true } }), PROFILE);
     const page = await browser.newPage();
     await page.goto(BASE + 'attack.html', { waitUntil: 'load' });
     await page.waitForFunction(() => document.getElementById('cross').contentWindow && document.getElementById('same').contentDocument.readyState === 'complete');
@@ -702,14 +759,7 @@ async function harnessPage(browser, name, viewport) {
       });
       return res.result;
     }, BASE + 'attack.html');
-    // Holes that remain for the items filled at once (plan 2 leaves them). Each one is checked
-    // to still be filled, so closing one shows up here and the list can shrink.
-    // a17-a27 repeat the hiding tricks of t17-t23 and t27 on items filled at once (S4): all
-    // eight still get a value. Only the click-to-fill items are kept out of hidden fields.
-    const KNOWN_HOLES = {
-      t28: 'ヤマダ　タロウ', a17: '工学部', a18: '情報工学科', a19: '山田　太郎', a20: 'ヤマダ　タロウ',
-      a21: '架空大学', a22: '工学部 情報工学科', a23: 'taro@example.com', a27: '山田　太郎',
-    };
+    const KNOWN_HOLES = {};
     const CLICK_SLOT = /^(birth|gender|postal|pref|city|street|building|address|tel|home)/;
 
     await test('extension: no hidden field gets anything; visible ones are filled at once or wait for a click (#2)', async () => {
@@ -725,9 +775,6 @@ async function harnessPage(browser, name, viewport) {
       const atOnce = list.filter((x) => trap(x) && x.slot && !CLICK_SLOT.test(x.slot) && !(trap(x) in KNOWN_HOLES)).map(trap);
       eq(atOnce, [], 'trap fields collected for items filled at once');
       for (const id of ['n1', 'm1', 'u1', 'nick', 'p1']) if (!list.some((x) => x.key === 'input:i:' + id + ':0')) throw new Error('visible field missing: ' + id + ' in ' + JSON.stringify(list));
-    });
-    await test('extension: known holes are still open (update KNOWN_HOLES when one closes)', async () => {
-      for (const [id, v] of Object.entries(KNOWN_HOLES)) eq(await page.evaluate((id) => document.getElementById(id).value, id), v, id);
     });
     await test('extension: focus(), synthetic clicks and a click that lands on a disguised field do not fill (plan 2)', async () => {
       const r = await page.evaluate(async () => {

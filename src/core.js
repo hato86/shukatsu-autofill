@@ -30,8 +30,10 @@
     { key: 'building', label: '建物名・部屋番号', section: '現住所', example: 'ハイツ西新宿101' },
     { key: 'addressKana', label: '住所（カナ）', section: '現住所', example: 'トウキョウトシンジュククニシシンジュク' },
     { key: 'university', label: '大学名', section: '学歴', example: '〇〇大学' },
+    { key: 'schoolType', label: '学校種別', section: '学歴', options: ['', '大学', '大学院（修士）', '大学院（博士）', '高等専門学校', '短期大学', '専門学校'] },
     { key: 'faculty', label: '学部', section: '学歴', example: '工学部' },
     { key: 'department', label: '学科・専攻', section: '学歴', example: '情報工学科' },
+    { key: 'grade', label: '学年', section: '学歴', options: ['', '学部1年', '学部2年', '学部3年', '学部4年', '修士1年', '修士2年', '博士1年', '博士2年', '博士3年', '高専4年', '高専5年'] },
     { key: 'bunri', label: '文理', section: '学歴', options: ['', '文系', '理系'] },
     { key: 'grad', label: '卒業予定', section: '学歴', type: 'month' },
     { key: 'homePostal', label: '郵便番号', section: '帰省先', example: '530-0001' },
@@ -58,8 +60,8 @@
     pref: '都道府県', city: '市区町村', street: '町名・番地', building: '建物名・部屋番号',
     cityStreet: '市区町村と番地', cityRest: '市区町村以下（まとめて）', streetBuilding: '番地と建物名', prefCityStreet: '都道府県から番地まで',
     address: '住所（まとめて）', addressKana: '住所（カナ）',
-    university: '大学名', faculty: '学部', department: '学科・専攻', facultyDepartment: '学部・学科（まとめて）',
-    bunri: '文理', grad: '卒業予定', gradYear: '卒業予定（年）', gradMonth: '卒業予定（月）',
+    university: '大学名', schoolType: '学校種別', faculty: '学部', department: '学科・専攻', facultyDepartment: '学部・学科（まとめて）',
+    grade: '学年', bunri: '文理', grad: '卒業予定', gradYear: '卒業予定（年）', gradMonth: '卒業予定（月）',
     homePostal: '帰省先 郵便番号', homePostal1: '帰省先 郵便番号（前3桁）', homePostal2: '帰省先 郵便番号（後4桁）',
     homePref: '帰省先 都道府県', homeCity: '帰省先 市区町村', homeStreet: '帰省先 町名・番地',
     homeBuilding: '帰省先 建物名', homeCityStreet: '帰省先 市区町村と番地', homeCityRest: '帰省先 市区町村以下（まとめて）',
@@ -116,25 +118,31 @@
 
     // A form title such as "エントリー希望の方" or "ログイン情報" further up must not switch off
     // the fields under it, so "someone else" and "not personal data" use the close words only.
-    if (SKIP.test(close) || OTHER_PERSON.test(close)) return null;
+    // "大学院名" alone is skipped, but "大学・大学院名" (where 大学 appears separately) is the user's university.
+    if (SKIP.test(close) || OTHER_PERSON.test(close) || (/大学院/.test(close) && !/大学(?!院)/.test(close))) return null;
 
     const fromAuto = classifyAutocomplete(auto);
     if (fromAuto) return fromAuto;
 
     // 帰省先 is usually the heading of a whole section, so it is read from the far headings too.
     const home = /帰省|休暇中|実家/.test(all);
-    return baseFrom(near + ' ' + own, { all: close, clues, home }) ||
+    // When one cell holds several sub-fields (e.g. <th>現住所</th><td>〒 [ ] 都道府県 [ ] 電話番号 [ ]</td>),
+    // the sub-field's own inline label decides first unless the heading qualifies name/address script (カナ / ローマ字).
+    const qualified = /カナ|かな|フリガナ|ふりがな|ガナ|がな|kana|furigana|ローマ字|romaji|(^| )roma|英字|alphabet|アルファベット/.test(near);
+    const fromOwn = own && !qualified ? baseFrom(own, { all: close, clues, home }) : null;
+    return fromOwn ||
+      baseFrom(near + ' ' + own, { all: close, clues, home }) ||
       baseFrom(row + ' ' + own, { all, clues, home }) ||
-      baseFrom(attr, { all, clues, home }) || baseFromOptions(opts, { home });
+      baseFrom(attr, { all, clues, home }) || baseFromOptions(opts, { home }) ||
+      baseFromType(clues, { all, home });
   }
 
   // Not the user's own data, or not personal data at all.
   // "user" alone is not here: frameworks name fields user[email], user[last_name].
-  // A school "category" (大学 / 大学院 / 短大) is not the school's name.
-  const SKIP = /fax|ファックス|ファクス|パスワード|password|captcha|検索|search|クーポン|coupon|ニックネーム|nickname|username|user ?id|login|ログイン|学校(区分|種別|の種類)|学歴区分/;
+  const SKIP = /fax|ファックス|ファクス|パスワード|password|captcha|検索|search|クーポン|coupon|ニックネーム|nickname|username|user ?id|login|ログイン|課程|(卒業|修了).{0,6}過程/;
   // Other people (guardian, emergency contact...), other schools and wishes look like the user's
   // fields word for word; filling them with the user's data is wrong, so they are left alone.
-  const OTHER_PERSON = /保護者|父|母|家族|親族|配偶者|緊急|保証人|推薦者|紹介者|指導教員|勤務先|会社|前職|高校|高等学校|中学|小学|大学院|出身(地|県|都道府県|高校)|希望|本籍|parent|guardian|emergency|father|mother|company|employer|highschool|high school|graduate school/;
+  const OTHER_PERSON = /保護者|父|母|家族|親族|配偶者|緊急|保証人|推薦者|紹介者|指導教員|勤務先|会社|前職|高校|高等学校|中学|小学|出身(地|県|都道府県|高校)|希望|本籍|parent|guardian|emergency|father|mother|company|employer|highschool|high school|graduate school/;
 
   function baseFrom(t, ctx) {
     if (!t.trim()) return null;
@@ -155,6 +163,7 @@
     if (has(new RegExp('(' + CITY + '|市).{0,2}(以下|以降|から)'), t)) return r(H('cityRest'));
     if (has(new RegExp('(' + CITY + ').*(' + STREET + ')'), t)) return r(H(has(new RegExp(BLDG), t) ? 'cityRest' : 'cityStreet'));
     if (has(new RegExp('(' + STREET + ').*(' + BLDG + ')'), t)) return r(H('streetBuilding'));
+    if (has(new RegExp('(' + STREET + ').{0,2}(以下|以降)'), t)) return r(H('streetBuilding'));
     if (has(/都道府県|(^| )pref(ecture)?( |$)|todofuken|address level1/, t)) return r(H('pref'));
     if (has(new RegExp(CITY + '|(^| )city( |$)|address level2|address ?1( |$)'), t)) return r(H('city'));
     if (has(new RegExp(BLDG + '|building|bldg|address ?3( |$)|address line2'), t)) return r(H('building'));
@@ -167,12 +176,14 @@
     }
     if (has(/生年月日|生まれ|(^|[^学])生年|誕生|birth|bday|dob|seinengappi/, t)) return r('birth', datePart(ctx.clues, ['birthYear', 'birthMonth', 'birthDay']));
     if (has(/性別|gender|(^| )sex|seibetsu/, t)) return r('gender');
-    if (has(/卒業|graduat|(^| )grad|sotsugyo/, t)) return r('grad', datePart(ctx.clues, ['gradYear', 'gradMonth', null]));
+    if (has(/卒業|修了(予定|見込|年月)|graduat|(^| )grad|sotsugyo|卒年/, t)) return r('grad', datePart(ctx.clues, ['gradYear', 'gradMonth', null]));
     if (has(/文理|文系|理系|bunri/, t)) return r('bunri');
-    if (has(/学部|faculty|gakubu/, t) && has(/学科|専攻|department|gakka/, t)) return r('facultyDepartment');
-    if (has(/学科|専攻|department|major|gakka|senko/, t)) return r('department');
-    if (has(/学部|faculty|gakubu/, t)) return r('faculty');
-    if (has(/大学|学校|school|univ|college|gakko|daigaku/, t)) return r('university');
+    if (has(/学校(区分|種別|の種類)|(最終)?学歴区分/, t)) return r('schoolType');
+    if (has(/(^| )(在籍)?学年( |$)|grade/, t)) return r('grade');
+    if (has(/学部|研究科|学群|faculty|gakubu/, t) && has(/学科|専攻|学類|専修|department|gakka/, t)) return r('facultyDepartment');
+    if (has(/学科|専攻|学類|専修|department|major|gakka|senko/, t)) return r('department');
+    if (has(/学部|研究科|学群|faculty|gakubu/, t)) return r('faculty');
+    if (has(/大学|学校|在籍校|出身校|最終学歴|school|univ|college|gakko|daigaku/, t)) return r('university');
     if (has(/ローマ字|romaji|(^| )roma|英字|alphabet|アルファベット|eiji/, t) ||
         (has(/英語表記|english/, t) && has(/名|name/, t))) {
       return r('nameRoma', namePart(ctx.clues, 'Roma'));
@@ -180,9 +191,24 @@
     if (has(/フリガナ|ふりがな|カナ|かな|kana|furigana|yomi|読み|よみ/, t) || token('セイ|メイ|せい|めい', t)) {
       return r('nameKana', namePart(ctx.clues, 'Kana'));
     }
-    if (has(/氏名|名前|姓名|お名前|苗字|名字|shimei|namae|last ?name|first ?name|family ?name|given ?name|(^| )lname|(^| )fname/, t) ||
+    if (has(/氏名|名前|姓名|お名前|苗字|名字|shimei|namae|last ?name|first ?name|family ?name|given ?name|surname|(^| )lname|(^| )fname/, t) ||
         token('姓|名|name|sei|mei', t)) {
       return r('name', namePart(ctx.clues, ''));
+    }
+    return null;
+  }
+
+  // Fallback for inputs with explicit HTML type="email" or type="tel" under a generic label.
+  function baseFromType(clues, ctx) {
+    if (clues.type === 'email') {
+      if (has(/確認|再入力|もう一度|confirm|again|retype|verify|(^| )conf( |$)/, ctx.all)) return { base: 'emailConfirm', part: null };
+      if (has(/サブ|予備|第2|携帯|スマ|sub|mobile|keitai|mail ?2/, ctx.all)) return { base: 'email2', part: null };
+      return { base: 'email', part: null };
+    }
+    if (clues.type === 'tel') {
+      if (ctx.home) return { base: 'homeTel', part: null };
+      if (has(/自宅|固定|home|house|jitaku/, ctx.all)) return { base: 'telHome', part: null };
+      return { base: 'telMobile', part: null };
     }
     return null;
   }
@@ -246,11 +272,11 @@
   // 姓/名 of a split name. The field's own words come first (the row usually says "氏名"
   // for both boxes); the row is used only when it names exactly one of the two.
   function namePart(clues, suffix) {
-    const LAST = '姓|せい|セイ|苗字|名字|みょうじ', FIRST = '名|めい|メイ';
+    const LAST = '姓|せい|セイ|苗字|名字|みょうじ|surname', FIRST = '名|めい|メイ';
     const own = normalize([clues.own, clues.before].join(' '));
     const attr = normalize(clues.attr);
     // lname/fname only as their own word: "fullname" contains "lname".
-    if (token(LAST, own) || has(/last|family|(^| )lname|(^| )sei( |$)|sei$/, attr)) return 'lastName' + suffix;
+    if (token(LAST, own) || has(/last|family|surname|(^| )lname|(^| )sei( |$)|sei$/, attr)) return 'lastName' + suffix;
     if (token(FIRST, own) || has(/first|given|(^| )fname|(^| )mei( |$)|mei$/, attr)) return 'firstName' + suffix;
     const row = normalize(clues.row);
     const last = token(LAST, row), first = token(FIRST, row);
@@ -351,13 +377,36 @@
     return out;
   }
 
-  // "苗字" on one row and "名前" on the next: right after a box for the family name, a box
-  // that reads as the whole name is the given name.
+  // "苗字" on one row and "名前" on the next, or 4 boxes in one 氏名 cell ("漢字 姓/名" + "カナ 姓/名"):
+  // right after a family-name box, a given-name or whole-name box adopts the same script.
   function refineNames(slots) {
-    return slots.map((s, i) => {
-      const m = /^fullName(Kana|Roma)?$/.exec(s || '');
-      return m && slots[i - 1] === 'lastName' + (m[1] || '') ? 'firstName' + (m[1] || '') : s;
-    });
+    const out = slots.slice();
+    for (let i = 1; i < out.length; i++) {
+      const prev = out[i - 1], cur = out[i] || '';
+      if (prev === 'lastNameKana' && /^(fullName|firstName)(Kana)?$/.test(cur)) { out[i] = 'firstNameKana'; continue; }
+      if (prev === 'lastNameRoma' && /^(fullName|firstName)(Roma)?$/.test(cur)) { out[i] = 'firstNameRoma'; continue; }
+      const m = /^fullName(Kana|Roma)?$/.exec(cur);
+      if (m && prev === 'lastName' + (m[1] || '')) out[i] = 'firstName' + (m[1] || '');
+    }
+    return out;
+  }
+
+  // A "確認用" / "もう一度入力" box right after an e-mail box is the e-mail confirmation,
+  // even when its own heading does not repeat the word "メール".
+  function refineConfirm(slots, cluesList) {
+    const out = slots.slice();
+    for (let i = 1; i < out.length; i++) {
+      const prev = out[i - 1];
+      if (prev !== 'email' && prev !== 'email2') continue;
+      if (out[i] === 'emailConfirm' && prev === 'email2') { out[i] = 'email2'; continue; }
+      if (out[i] != null) continue;
+      const c = (cluesList && cluesList[i]) || {};
+      const t = normalize([c.near, c.own, c.before, c.attr].join(' '));
+      if (/確認|再入力|もう一度|confirm|again|retype|verify|(^| )conf( |$)/.test(t)) {
+        out[i] = prev === 'email2' ? 'email2' : 'emailConfirm';
+      }
+    }
+    return out;
   }
 
   // Plan 2: items that could hurt if a page collected them through a field the user cannot
@@ -406,10 +455,13 @@
   function kanaStyle(hints) {
     const ph = String(hints.placeholder || '');
     const t = normalize(hints.text);
-    if (/[ｦ-ﾝ]/.test(ph) || (/半角/.test(t) && /カナ|カタカナ/.test(t))) return 'half';
-    if (/[ぁ-ゖ]/.test(ph)) return 'hira';
-    if (/[ァ-ヶ]/.test(ph)) return 'kata';
-    if (/カタカナ|全角カナ|(^| )カナ( |$)/.test(t)) return 'kata';
+    const phBody = ph.replace(/例|姓|名/g, '');
+    if (/[ｦ-ﾝ]/.test(ph)) return 'half';
+    if (/[ぁ-ゖ]/.test(phBody) && !/[一-龥]/.test(phBody)) return 'hira';
+    if (/[ァ-ヶ]/.test(phBody) && !/[一-龥]/.test(phBody)) return 'kata';
+    if (/全角.{0,4}(カナ|カタカナ)/.test(t)) return 'kata';
+    if (/半角/.test(t) && /カナ|カタカナ/.test(t) && !/半角.{0,10}(不可|禁止|ng|使え|利用でき|入力でき|お控え|避け|以外|なし|無し)/.test(t)) return 'half';
+    if (/カタカナ|(^| )カナ( |$)/.test(t)) return 'kata';
     if (/ひらがな/.test(t)) return 'hira';
     if (/ふりがな|よみがな|(^| )かな( |$)/.test(t)) return 'hira';
     return 'kata';
@@ -471,20 +523,34 @@
 
   const join = (parts, sep) => parts.filter((x) => x).join(sep);
 
+  function nameSep(h, def) {
+    const raw = String(h.text || '') + ' ' + String(h.placeholder || '');
+    if (/(スペース|空白).{0,5}(なし|無し|不要|除|抜|入れず|入れない)|詰めて/.test(raw)) return '';
+    if (/半角(スペース|空白)/.test(raw)) return ' ';
+    if (/全角(スペース|空白)/.test(raw)) return '　';
+    return def;
+  }
+  function romaCase(s, h) {
+    const ph = String(h.placeholder || '').trim();
+    const raw = String(h.text || '');
+    if (/^[A-Z][A-Z\s]*$/.test(ph) || /すべて大文字|全て大文字|英大文字|大文字で/.test(raw)) return s.toUpperCase();
+    if ((/^[a-z][a-z\s]*$/.test(ph) && !/example/.test(ph)) || /すべて小文字|全て小文字|英小文字|小文字で/.test(raw)) return s.toLowerCase();
+    return s;
+  }
+
   // The value to put into a field for the given slot, or null when the profile has nothing.
   function valueFor(slot, profile, hints) {
     const p = profile || {};
     const h = hints || {};
     const v = (k) => String(p[k] || '').trim();
-    const romaCase = (s) => (/^[A-Z][A-Z\s]*$/.test(String(h.placeholder || '').trim()) ? s.toUpperCase() : s);
     let out;
     switch (slot) {
-      case 'fullName': out = join([v('lastName'), v('firstName')], '　'); break;
+      case 'fullName': out = join([v('lastName'), v('firstName')], nameSep(h, '　')); break;
       case 'lastName': case 'firstName': out = v(slot); break;
-      case 'fullNameKana': out = kana(join([v('lastNameKana'), v('firstNameKana')], '　'), h); break;
+      case 'fullNameKana': out = kana(join([v('lastNameKana'), v('firstNameKana')], nameSep(h, '　')), h); break;
       case 'lastNameKana': case 'firstNameKana': out = kana(v(slot), h); break;
-      case 'fullNameRoma': out = romaCase(join([v('lastNameRoma'), v('firstNameRoma')], ' ')); break;
-      case 'lastNameRoma': case 'firstNameRoma': out = romaCase(v(slot)); break;
+      case 'fullNameRoma': out = romaCase(join([v('lastNameRoma'), v('firstNameRoma')], nameSep(h, ' ')), h); break;
+      case 'lastNameRoma': case 'firstNameRoma': out = romaCase(v(slot), h); break;
       case 'birth': out = formatDate(parseDate(v('birth')), h, true); break;
       case 'birthYear': case 'birthMonth': case 'birthDay': case 'gradYear': case 'gradMonth': {
         const d = parseDate(v(slot.startsWith('birth') ? 'birth' : 'grad'));
@@ -550,7 +616,7 @@
     return /^(postal|homePostal|telMobile|telHome|homeTel)$/.test(slot) && bare.length <= maxLength ? bare : null;
   }
 
-  // Western years named in an option: "2003", "平成15年", "H15", "昭和64年／平成元年" (two names for 1989).
+  // Western years named in an option: "2003", "平成15年", "H15", "昭和64年／平成元年", "28卒" (2028).
   const ERAS = { 明治: 1867, 大正: 1911, 昭和: 1925, 平成: 1988, 令和: 2018, m: 1867, t: 1911, s: 1925, h: 1988, r: 2018 };
   function yearsIn(text) {
     const t = String(text || '').normalize('NFKC');
@@ -558,6 +624,7 @@
     for (const m of t.matchAll(/(明治|大正|昭和|平成|令和|(?<![a-z])[mtshr])\s*(元|\d{1,2})(?!\d)/gi)) {
       out.push(ERAS[m[1].toLowerCase()] + (m[2] === '元' ? 1 : Number(m[2])));
     }
+    for (const m of t.matchAll(/(?<!\d)([23]\d)\s*卒/g)) out.push(2000 + Number(m[1]));
     return out;
   }
 
@@ -569,6 +636,28 @@
     const list = options.map((o) => ({ v: normalize(o.value), t: normalize(o.text) }));
     let i = list.findIndex((o) => o.t === want || o.v === want);
     if (i >= 0) return i;
+    if (slot === 'grad') {
+      const p = parseDate(value);
+      if (p) {
+        const y = Number(p.y), m = Number(p.m);
+        i = options.findIndex((o) => {
+          const raw = String(o.text || '') + ' ' + String(o.value || '');
+          if (!yearsIn(raw).includes(y)) return false;
+          const rest = raw.normalize('NFKC').replace(new RegExp(p.y, 'g'), ' ').replace(/[23]\d\s*卒/g, ' ');
+          const ms = rest.match(/\d{1,2}/g) || [];
+          return ms.some((x) => Number(x) === m);
+        });
+        if (i >= 0) return i;
+        // Year-only graduation options: "28卒", "2028年卒", "2028年度".
+        i = options.findIndex((o) => {
+          const raw = String(o.text || '') + ' ' + String(o.value || '');
+          if (!yearsIn(raw).includes(y)) return false;
+          const rest = raw.normalize('NFKC').replace(new RegExp(p.y, 'g'), ' ').replace(/[23]\d\s*卒/g, ' ');
+          return !(rest.match(/\d{1,2}\s*月/));
+        });
+        if (i >= 0) return i;
+      }
+    }
     if (/Year$/.test(slot)) {
       const y = Number(digits(value));
       i = options.findIndex((o) => yearsIn(o.text).includes(y) || yearsIn(o.value).includes(y));
@@ -580,8 +669,27 @@
       return i;
     }
     if (slot === 'gender') {
-      const kind = /^男|^male/.test(want) ? /^男|^male|^m$/ : /^女|^female/.test(want) ? /^女|^female|^f$/ : null;
+      const kind = /^男|^male/.test(want) ? /^男|^male|^m$/
+        : /^女|^female/.test(want) ? /^女|^female|^f$/
+        : /回答しない|無回答/.test(want) ? /回答しない|無回答|答えない|選択しない|prefer not/
+        : null;
       if (kind) return list.findIndex((o) => kind.test(o.t) || kind.test(o.v));
+    }
+    if (slot === 'schoolType') {
+      if (want === '大学') return list.findIndex((o) => /(^|4年制|四年制)大学(?!院)|学士/.test(o.t));
+      if (/修士/.test(want)) return list.findIndex((o) => /修士|博士前期|大学院/.test(o.t));
+      if (/博士/.test(want)) return list.findIndex((o) => /博士(後期)?|大学院/.test(o.t));
+      if (/高等専門/.test(want)) return list.findIndex((o) => /高等専門|高専/.test(o.t));
+      if (/短期大学/.test(want)) return list.findIndex((o) => /短期大学|短大/.test(o.t));
+      if (/専門/.test(want)) return list.findIndex((o) => /専門(学校)?|専修/.test(o.t) && !/高等専門/.test(o.t));
+    }
+    if (slot === 'grade') {
+      const yr = digits(want);
+      if (yr) {
+        const deg = /修士/.test(want) ? /修士|博士前期|^m/ : /博士/.test(want) ? /博士(後期)?|^d/ : /高専/.test(want) ? /高専/ : /学部|大学|^b|^[\d]/;
+        i = list.findIndex((o) => digits(o.t) === yr && deg.test(o.t));
+        if (i >= 0) return i;
+      }
     }
     if (/pref$|Pref$/.test(slot) || slot === 'pref') {
       // "13 東京都", "13：東京都": the number in front is a code, not part of the name.
@@ -632,11 +740,15 @@
       !Object.prototype.hasOwnProperty.call(Object.prototype, host);
   }
 
+  function sanitizeSettings(raw) {
+    return { confirmClick: !!(raw && typeof raw === 'object' && raw.confirmClick === true) };
+  }
+
   const api = {
-    PREFS, PROFILE_FIELDS, PROFILE_KEYS, SLOTS, MAX_SITES, MAX_FIELDS_PER_SITE, MAX_KEY_LENGTH,
+    PREFS, PROFILE_FIELDS, PROFILE_KEYS, PARTS, SLOTS, MAX_SITES, MAX_FIELDS_PER_SITE, MAX_KEY_LENGTH,
     normalize, classify, assignSlots, runIds, refineAddress, needsClick, fieldKeys, validHost, valueFor, matchOption,
     toHiragana, toKatakana, toHalfKana, kanaStyle, wantsHyphen, splitTel,
-    sanitizeProfile, sanitizeSites, fitLength, refineNames, yearsIn,
+    sanitizeProfile, sanitizeSites, sanitizeSettings, fitLength, refineNames, refineConfirm, yearsIn,
   };
   root.AutofillCore = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

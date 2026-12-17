@@ -109,6 +109,9 @@ test('kana style: an explicit カタカナ/ひらがな beats the word ふりが
   assert.equal(v('フリガナ（ひらがな）'), 'やまだ');
   assert.equal(v('ふりがな'), 'やまだ');
   assert.equal(v('フリガナ（半角カナ）'), 'ﾔﾏﾀﾞ');
+  assert.equal(v('フリガナ 全角カタカナで入力してください。半角カタカナやひらがなは使えません。'), 'ヤマダ');
+  assert.equal(v('フリガナ（半角カナ不可）'), 'ヤマダ');
+  assert.equal(C.valueFor('fullNameKana', { lastNameKana: 'ヤマダ', firstNameKana: 'タロウ' }, { text: '氏名のフリガナを教えてください', placeholder: '回答を入力してください' }), 'ヤマダ　タロウ');
 });
 test('date formats from placeholders anywhere in the text (QA #5)', () => {
   const val = (slot, hints) => C.valueFor(slot, { birth: '2003-04-05', grad: '2027-03' }, hints);
@@ -214,15 +217,16 @@ test('needsClick covers birth, gender, address, phone and the home address', () 
 });
 
 // Common wordings found on Japanese sign-up forms.
-test('more heading wordings: 苗字, ケータイ, スマホ, 方書, 号室; category selects are left alone', () => {
+test('more heading wordings: 苗字, ケータイ, スマホ, 方書, 号室; schoolType and grade', () => {
   assert.deepEqual(C.classify({ row: '苗字' }), { base: 'name', part: 'lastName' });
   assert.equal(base({ row: 'ケータイ番号' }), 'telMobile');
   assert.equal(base({ row: 'スマートフォン番号' }), 'telMobile');
   assert.equal(base({ row: '方書' }), 'building');
   assert.equal(base({ row: '号室' }), 'building');
   assert.equal(base({ row: 'ビル名' }), 'building');
-  assert.equal(base({ row: '学校区分' }), null);
-  assert.equal(base({ row: '学校種別', options: '大学 大学院 短期大学' }), null);
+  assert.equal(base({ row: '学校区分' }), 'schoolType');
+  assert.equal(base({ row: '学校種別', options: '大学 大学院 短期大学' }), 'schoolType');
+  assert.equal(base({ row: '学年' }), 'grade');
 });
 test('refineNames: "名前" right after a 姓 box is the given name (苗字 / 名前 on two rows)', () => {
   assert.deepEqual(C.refineNames(['lastName', 'fullName', 'email']), ['lastName', 'firstName', 'email']);
@@ -384,6 +388,73 @@ test('+81 phone numbers, 全角 addresses, and hyphens dropped to fit maxlength'
   assert.equal(C.fitLength('street', '西新宿1-2-3', 5), null);
   assert.equal(C.fitLength('email', 'taro@example.com', 0), 'taro@example.com');
   assert.equal(C.fitLength('street', '西新宿1-2-3', 20), '西新宿1-2-3');
+});
+
+// Real-world Japanese job-hunting site patterns (Mynavi, corporate registration forms, etc.).
+test('大学・大学院名 is university, while 大学院名 alone stays null', () => {
+  assert.equal(base({ row: '大学・大学院名' }), 'university');
+  assert.equal(base({ row: '学校名（大学・大学院・短大）' }), 'university');
+  assert.equal(base({ row: '在籍校' }), 'university');
+  assert.equal(base({ row: '最終学歴' }), 'university');
+  assert.equal(base({ row: '大学院名' }), null);
+  assert.equal(base({ row: '出身高校' }), null);
+});
+test('more academic & address & English wordings', () => {
+  assert.equal(base({ row: '学部・研究科' }), 'faculty');
+  assert.equal(base({ row: '学群' }), 'faculty');
+  assert.equal(base({ row: '学類' }), 'department');
+  assert.equal(base({ row: '専修' }), 'department');
+  assert.equal(base({ row: '学部・学科・専攻' }), 'facultyDepartment');
+  assert.equal(base({ row: '番地以降' }), 'streetBuilding');
+  assert.equal(base({ row: '町名・番地以降' }), 'streetBuilding');
+  assert.deepEqual(C.classify({ own: 'Surname' }), { base: 'name', part: 'lastName' });
+});
+test('type=email and type=tel fall back when label is generic, but still respect SKIP/OTHER_PERSON', () => {
+  assert.equal(base({ row: '連絡先', type: 'email' }), 'email');
+  assert.equal(base({ row: '日中連絡先', type: 'tel' }), 'telMobile');
+  assert.equal(base({ row: '帰省先 連絡先', type: 'tel' }), 'homeTel');
+  assert.equal(base({ row: '保護者 連絡先', type: 'email' }), null);
+  assert.equal(base({ row: 'ログインID', type: 'email' }), null);
+});
+test('refineConfirm fills 確認用 / 再入力 right after an email box, not after password', () => {
+  assert.deepEqual(
+    C.refineConfirm(['email', null, null, null], [
+      { near: 'メールアドレス' },
+      { near: '確認用' },
+      { near: 'パスワード' },
+      { near: '確認用' },
+    ]),
+    ['email', 'emailConfirm', null, null],
+  );
+  assert.deepEqual(
+    C.refineConfirm(['email2', null], [{ near: '携帯メール' }, { near: 'もう一度入力' }]),
+    ['email2', 'email2'],
+  );
+  assert.deepEqual(
+    C.refineConfirm(['email2', 'emailConfirm'], [{ near: 'サブメールアドレス' }, { near: '再入力' }]),
+    ['email2', 'email2'],
+  );
+});
+test('matchOption handles combined grad year+month selects and 28卒 options', () => {
+  assert.equal(C.matchOption(opts(['選択してください', '2026年3月', '2027年3月', '2028年3月']), 'grad', '2027/03'), 2);
+  assert.equal(C.matchOption(opts(['選択', '2027年03月卒業予定', '2028年03月卒業予定']), 'grad', '2027/03'), 1);
+  assert.equal(C.matchOption(opts(['2027年3月に卒業（修了）見込み', 'その他の回答']), 'grad', '2027/03'), 0);
+  assert.equal(C.matchOption(opts(['27卒', '28卒', '29卒']), 'grad', '2028/03'), 1);
+  assert.equal(C.matchOption(opts(['2027年卒', '2028年卒']), 'grad', '2028/03'), 1);
+  assert.equal(C.matchOption(opts(['選択', '短期大学', '4年制大学', '大学院']), 'schoolType', '大学'), 2);
+  assert.equal(C.matchOption(opts(['選択', '大学院（修士）', '大学']), 'schoolType', '大学院（修士）'), 1);
+  assert.equal(C.matchOption(opts(['選択', '大学1年', '大学2年', '大学3年', '大学4年']), 'grade', '学部3年'), 3);
+  assert.equal(base({ row: '卒業・修了予定の過程を教えてください' }), null);
+  assert.equal(base({ row: '卒業予定の課程' }), null);
+});
+test('single-cell sub-field priority, 4-box kanji+kana refineNames, no-space names, and uppercase romaji', () => {
+  assert.equal(base({ near: '現住所・連絡先', before: '電話番号' }), 'telMobile');
+  assert.equal(base({ near: '現住所', before: '〒' }), 'postal');
+  assert.equal(base({ near: 'フリガナ', before: '姓' }), 'nameKana');
+  assert.deepEqual(C.refineNames(['lastName', 'firstName', 'lastNameKana', 'firstName']), ['lastName', 'firstName', 'lastNameKana', 'firstNameKana']);
+  assert.equal(val('fullName', { text: '氏名（スペースなしで入力）' }), '山田太郎');
+  assert.equal(val('fullName', { text: '氏名（半角スペース）' }), '山田 太郎');
+  assert.equal(val('fullNameRoma', { text: 'ローマ字（すべて大文字で入力）' }), 'YAMADA TARO');
 });
 
 console.log(passed + ' passed, ' + failures.length + ' failed');

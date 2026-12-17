@@ -27,6 +27,15 @@
         const fs = document.createElement('fieldset');
         const lg = document.createElement('legend');
         lg.textContent = f.section;
+        if (f.section === '帰省先') {
+          const copyBtn = document.createElement('button');
+          copyBtn.type = 'button';
+          copyBtn.className = 'sub-btn';
+          copyBtn.id = 'copy-home';
+          copyBtn.textContent = '現住所をコピー';
+          copyBtn.addEventListener('click', copyAddressToHome);
+          lg.append(copyBtn);
+        }
         const grid = document.createElement('div');
         grid.className = 'grid';
         fs.append(lg, grid);
@@ -55,6 +64,30 @@
       label.append(input);
       sections.get(f.section).append(label);
     }
+    const optFs = document.createElement('fieldset');
+    const optLg = document.createElement('legend');
+    optLg.textContent = '動作設定';
+    const optLabel = document.createElement('label');
+    optLabel.className = 'opt-check';
+    const optCheck = document.createElement('input');
+    optCheck.type = 'checkbox';
+    optCheck.name = 'confirmClick';
+    const optText = document.createElement('span');
+    optText.textContent = '慎重モード（生年月日・性別・住所・電話は欄をクリックしてから入れる）';
+    optLabel.append(optCheck, optText);
+    optFs.append(optLg, optLabel);
+    form.append(optFs);
+  }
+
+  function copyAddressToHome() {
+    const pairs = [['postal', 'homePostal'], ['pref', 'homePref'], ['city', 'homeCity'], ['street', 'homeStreet'], ['building', 'homeBuilding']];
+    for (const [src, dst] of pairs) form.elements[dst].value = form.elements[src].value;
+    if (!form.elements.homeTel.value) form.elements.homeTel.value = form.elements.telHome.value || form.elements.telMobile.value;
+    onEdit();
+  }
+
+  function readSettings() {
+    return C.sanitizeSettings({ confirmClick: !!(form.elements.confirmClick && form.elements.confirmClick.checked) });
   }
 
   function read() {
@@ -78,16 +111,18 @@
   }
 
   async function load() {
-    const got = await chrome.storage.local.get('profile');
+    const got = await chrome.storage.local.get(['profile', 'settings']);
     const p = C.sanitizeProfile(got.profile);
+    const s = C.sanitizeSettings(got.settings);
     for (const k of C.PROFILE_KEYS) form.elements[k].value = p[k] || '';
+    if (form.elements.confirmClick) form.elements.confirmClick.checked = s.confirmClick;
   }
 
   let pending = Promise.resolve();
   function save() {
     if (loadFailed) return Promise.reject(new Error('読み込めていないので保存しません'));
     // Queue writes so an older value never lands after a newer one.
-    pending = pending.catch(() => {}).then(() => chrome.storage.local.set({ profile: read() }));
+    pending = pending.catch(() => {}).then(() => chrome.storage.local.set({ profile: read(), settings: readSettings() }));
     return pending;
   }
 
