@@ -469,6 +469,15 @@ test('new job-hunting fields (station, lab, research, github) and type=number hy
   assert.equal(C.matchOption(opts(['文科系', '理科系']), 'bunri', '文系'), 0);
   assert.equal(C.matchOption(opts(['男性', '女性', 'その他']), 'gender', 'その他'), 2);
 });
+test('i-web 学校情報 section traps: 学校名の頭文字, クラブ・サークル, 設置区分 stay null; schoolType infers from university', () => {
+  assert.equal(base({ near: '学校名の頭文字', row: '学校名の頭文字 学校情報' }), null);
+  assert.equal(base({ near: 'クラブ・サークル', row: 'クラブ・サークル 学校情報' }), null);
+  assert.equal(base({ near: '設置区分', row: '設置区分 学校情報', options: '国立 公立 私立' }), null);
+  assert.equal(base({ near: '趣味・特技', row: '趣味・特技 基本情報' }), null);
+  assert.equal(base({ near: '学校区分', row: '学校区分 学校情報', options: '大学院 大学 短期大学' }), 'schoolType');
+  assert.equal(C.valueFor('schoolType', { university: '架空大学' }, {}), '大学');
+  assert.equal(C.valueFor('schoolType', { university: '架空大学大学院' }, {}), '大学院（修士）');
+});
 
 console.log(passed + ' passed, ' + failures.length + ' failed');
 if (failures.length) { console.log(failures.map((f) => '  x ' + f).join('\n')); process.exit(1); }

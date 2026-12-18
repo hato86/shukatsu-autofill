@@ -135,19 +135,24 @@
     // the sub-field's own inline label decides first unless the heading qualifies name/address script (カナ / ローマ字).
     const qualified = /カナ|かな|フリガナ|ふりがな|ガナ|がな|kana|furigana|ローマ字|romaji|(^| )roma|英字|alphabet|アルファベット/.test(near);
     const fromOwn = own && !qualified ? baseFrom(own, { all: close, clues, home }) : null;
+    const nearKnown = baseFrom(near + ' ' + own, { all: close, clues, home });
+    const rowUsable = !near || QUALIFIER_ONLY.test(near);
     return fromOwn ||
-      baseFrom(near + ' ' + own, { all: close, clues, home }) ||
-      baseFrom(row + ' ' + own, { all, clues, home }) ||
+      nearKnown ||
+      (rowUsable ? baseFrom(row + ' ' + own, { all, clues, home }) : null) ||
       baseFrom(attr, { all, clues, home }) || baseFromOptions(opts, { home }) ||
       baseFromType(clues, { all, home });
   }
 
   // Not the user's own data, or not personal data at all.
   // "user" alone is not here: frameworks name fields user[email], user[last_name].
-  const SKIP = /fax|ファックス|ファクス|パスワード|password|captcha|検索|search|クーポン|coupon|ニックネーム|nickname|username|user ?id|login|ログイン|課程|(卒業|修了).{0,6}過程/;
+  const SKIP = /fax|ファックス|ファクス|パスワード|password|captcha|検索|search|クーポン|coupon|ニックネーム|nickname|username|user ?id|login|ログイン|課程|(卒業|修了).{0,6}過程|頭文字|イニシャル|initial|設置区分|国公私立|学位|クラブ|サークル|部活|課外活動|趣味|特技|資格|免許|toeic|toefl|英検|語学|賞罰|長所|短所|自己pr|志望|ガクチカ|アルバイト|職歴|職務経歴|配偶者|扶養|通勤時間|通学時間|居住形態|障がい|障害|配慮|健康|備考|自由記[述入載]/;
   // Other people (guardian, emergency contact...), other schools and wishes look like the user's
   // fields word for word; filling them with the user's data is wrong, so they are left alone.
   const OTHER_PERSON = /保護者|父|母|家族|親族|配偶者|緊急|保証人|推薦者|紹介者|指導教員|勤務先|会社|前職|高校|高等学校|中学|小学|出身(地|県|都道府県|高校)|希望|本籍|parent|guardian|emergency|father|mother|company|employer|highschool|high school|graduate school/;
+  // Only fall back to ancestor headings (`row`) when `near` is empty or just a format/qualifier label;
+  // otherwise an unrecognized row ("クラブ・サークル") inside "学校情報" would match the section header.
+  const QUALIFIER_ONLY = /^(必須|任意|全角|半角|数字|英字|英数字|カタカナ|ひらがな|カナ|かな|入力|例|※|\d+桁|\d+文字|自宅|固定|携帯|pc|確認用?|再入力|もう一度|西暦|和暦|ハイフン\S*|\s)+$/;
 
   function baseFrom(t, ctx) {
     if (!t.trim()) return null;
@@ -192,7 +197,7 @@
     if (has(/学部|研究科|学群|faculty|gakubu/, t) && has(/学科|専攻|学類|専修|department|gakka/, t)) return r('facultyDepartment');
     if (has(/学科|専攻|学類|専修|department|major|gakka|senko/, t)) return r('department');
     if (has(/学部|研究科|学群|faculty|gakubu/, t)) return r('faculty');
-    if (has(/大学|学校|在籍校|出身校|最終学歴|school|univ|college|gakko|daigaku/, t)) return r('university');
+    if (has(/大学|学校名|在籍校|出身校|最終学歴|school|univ|college|gakko|daigaku/, t) || token('学校', t)) return r('university');
     if (has(/ローマ字|romaji|(^| )roma|英字|alphabet|アルファベット|eiji/, t) ||
         (has(/英語表記|english/, t) && has(/名|name/, t))) {
       return r('nameRoma', namePart(ctx.clues, 'Roma'));
@@ -487,7 +492,7 @@
   function wantsHyphen(hints) {
     if (hints && hints.type === 'number') return false;
     const raw = String(hints.text || '') + ' ' + String(hints.placeholder || '');
-    if (/ハイフン.{0,6}(なし|無し|不要|除|抜|入れず|入れない|いらない)|ハイフン無/.test(raw)) return false;
+    if (/ハイフン.{0,8}(なし|無し|不要|除|抜|入れず|入れない|いらない|含めない|入力しない|入力せず|つけず|付けず|省いて)|ハイフン無|[-－ー][)）」』]?(なし|無し|不要|含めない|入れない|入れず)/.test(raw)) return false;
     if (/ハイフン.{0,6}(あり|有り|付|含|入れて)/.test(raw)) return true;
     if (/\d-\d/.test(String(hints.placeholder || '').normalize('NFKC'))) return true;
     return false;
@@ -605,6 +610,22 @@
       case 'homeAddress': out = join([v('homePref') + v('homeCity') + v('homeStreet'), v('homeBuilding')], ' '); break;
       case 'addressKana': out = kana(v('addressKana'), h); break;
       case 'facultyDepartment': out = join([v('faculty'), v('department')], ' '); break;
+      case 'schoolType': {
+        out = v('schoolType');
+        if (!out) {
+          const g = v('grade'), u = v('university');
+          if (/^修士/.test(g)) out = '大学院（修士）';
+          else if (/^博士/.test(g)) out = '大学院（博士）';
+          else if (/^高専/.test(g)) out = '高等専門学校';
+          else if (/^学部/.test(g)) out = '大学';
+          else if (/大学院/.test(u)) out = '大学院（修士）';
+          else if (/短期大学|短大/.test(u)) out = '短期大学';
+          else if (/高等専門|高専/.test(u)) out = '高等専門学校';
+          else if (/専門/.test(u)) out = '専門学校';
+          else if (/大学/.test(u)) out = '大学';
+        }
+        break;
+      }
       default: {
         const tel = slot.match(/^(telMobile|telHome|homeTel)([123])$/);
         if (tel) { out = splitTel(v(tel[1]))[Number(tel[2]) - 1] || ''; break; }
@@ -692,12 +713,19 @@
       if (kind) return list.findIndex((o) => kind.test(o.t) || kind.test(o.v));
     }
     if (slot === 'schoolType') {
-      if (want === '大学') return list.findIndex((o) => /(^|4年制|四年制)大学(?!院)|学士/.test(o.t));
+      if (want === '大学') return list.findIndex((o) => /(^|4年制|四年制)大学(?!院)|^学部|学士/.test(o.t));
       if (/修士/.test(want)) return list.findIndex((o) => /修士|博士前期|大学院/.test(o.t));
       if (/博士/.test(want)) return list.findIndex((o) => /博士(後期)?|大学院/.test(o.t));
       if (/高等専門/.test(want)) return list.findIndex((o) => /高等専門|高専/.test(o.t));
       if (/短期大学/.test(want)) return list.findIndex((o) => /短期大学|短大/.test(o.t));
       if (/専門/.test(want)) return list.findIndex((o) => /専門(学校)?|専修/.test(o.t) && !/高等専門/.test(o.t));
+    }
+    if (slot === 'faculty' || slot === 'department') {
+      const stem = want.replace(/(学部|研究科|学群|学科|専攻|学類)$/, '');
+      if (stem) {
+        i = list.findIndex((o) => o.t === stem);
+        if (i >= 0) return i;
+      }
     }
     if (slot === 'grade') {
       const yr = digits(want);

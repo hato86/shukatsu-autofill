@@ -94,6 +94,40 @@
   <input type="url" id="gh" data-expect="https://github.com/taro-example">
 </div>
 
+<!-- 6. i-web style 学校情報 section: 学校区分 infers 大学; 学校名の頭文字 & クラブ・サークル must stay empty -->
+<section>
+  <h2>学校情報</h2>
+  <table>
+    <tr>
+      <th>学校区分</th>
+      <td>
+        <label><input type="radio" name="sk" value="1" data-expect="">大学院</label>
+        <label><input type="radio" name="sk" value="2" id="sk_univ" data-expect="checked">大学</label>
+        <label><input type="radio" name="sk" value="3" data-expect="">短期大学</label>
+      </td>
+    </tr>
+    <tr>
+      <th>設置区分</th>
+      <td>
+        <label><input type="radio" name="sec_k" value="1" data-expect="">国立</label>
+        <label><input type="radio" name="sec_k" value="2" data-expect="">私立</label>
+      </td>
+    </tr>
+    <tr>
+      <th>学校名の頭文字</th>
+      <td><input id="u_init" data-expect=""></td>
+    </tr>
+    <tr>
+      <th>ゼミ・研究室</th>
+      <td><input id="u_lab" placeholder="ゼミ・研究室" data-expect="情報システム研究室"></td>
+    </tr>
+    <tr>
+      <th>クラブ・サークル</th>
+      <td><input id="u_club" data-expect=""></td>
+    </tr>
+  </table>
+</section>
+
 <!-- 4. <dl> with multiple <dd> for split phone -->
 <dl>
   <dt>自宅電話番号</dt>
