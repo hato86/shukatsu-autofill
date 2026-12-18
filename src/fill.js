@@ -564,7 +564,7 @@
 
   // Checkboxes and toggle-button groups are taken only as a choice between items of the profile
   // (□男性 □女性, □文系 □理系, [27卒][28卒]), never a single box such as "利用規約に同意する".
-  const CHECK_SLOTS = ['gender', 'bunri', 'schoolType', 'grade', 'grad'];
+  const CHECK_SLOTS = ['gender', 'bunri', 'schoolType', 'schoolFounder', 'grade', 'grad'];
   const SEP_ONLY = /^[-－ー〜~/／\s]+$/;
 
   // Walks up from an option element while its wrapper only holds that single option,
@@ -854,10 +854,14 @@
     @media (max-width: 420px) { .small .ttl { display: none; } }
     .small .body { display: none; }
     .sp { flex: 1; }
-    .sum { margin: 6px 0 0; }
-    .sum b { margin: 0 2px; }
-    .sum b.act { font-size: 18px; }
-    .todo { margin: 4px 0 0; font-size: 13px; }
+    .sum { margin: 8px 0 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .badge { display: inline-flex; align-items: baseline; gap: 3px; padding: 2px 8px; border-radius: 6px; font-size: 12px; line-height: 1.5; border: 1px solid #d0d7de; background: #f6f8fa; color: #1f2328; }
+    .badge.filled { border: 2px solid #1a7f37; background: #dafbe1; color: #116329; }
+    .badge.missed { border: 2px dashed #9a6700; background: #fff8c5; color: #7d4e00; }
+    .badge.click { border: 2px dotted #0969da; background: #ddf4ff; color: #0550ae; }
+    .sum b { margin: 0 1px; font-size: 14px; }
+    .sum b.act { font-size: 16px; }
+    .todo { margin: 6px 0 0; font-size: 12px; color: #1f2328; }
     .todo:empty { display: none; }
     .ask { display: none; position: fixed; left: 0; top: 0; z-index: 2147483647; width: 280px; max-width: calc(100vw - 16px);
       box-sizing: border-box; padding: 8px 10px; border-radius: 8px; background: #ddf4ff; border: 1px solid #54aeff; color: #1f2328;
@@ -875,7 +879,9 @@
     details { margin-top: 6px; font-size: 13px; }
     summary { cursor: pointer; color: #0969da; }
     ul { margin: 4px 0 0; padding-left: 18px; color: #1f2328; }
-    .sel { margin-top: 10px; padding-top: 10px; border-top: 1px solid #d0d7de; }
+    .sel { margin-top: 8px; padding-top: 8px; border-top: 1px solid #d0d7de; }
+    .fix { margin-top: 8px; padding-top: 8px; border-top: 1px solid #d0d7de; }
+    .fix summary { font-weight: 600; }
     .selinfo { margin: 0 0 6px; font-size: 12px; color: #1f2328; white-space: pre-line; overflow-wrap: anywhere; }
     select { width: 100%; min-height: 36px; font: inherit; padding: 4px 6px; border-radius: 6px; border: 1px solid #8c959f; background: #fff; color: #1f2328; }
     .row { display: flex; gap: 8px; margin-top: 8px; align-items: center; }
@@ -952,7 +958,9 @@
     const details = el('details');
     const list = el('ul');
     details.append(el('summary', null, '入れた項目'), list);
-    const note = el('p', { class: 'note' }, '緑の実線は入れた欄、茶色の点線は入らなかった欄です。送信の前に見直してください。');
+    const note = el('p', { class: 'note' }, '自動入力の結果です。緑の枠＝入力済み／茶色の点線＝未入力です。送信の前に見直してください。');
+    const fix = el('details', { class: 'fix' });
+    fix.append(el('summary', null, '空欄・誤入力を直す（記憶させる）'));
     const sel = el('div', { class: 'sel' });
     const selInfo = el('p', { class: 'selinfo', 'aria-live': 'polite' }, DEFAULT_SELINFO);
     const select = el('select', { 'aria-label': '選んだ欄に入れる項目' });
@@ -970,8 +978,9 @@
     const resetRow = el('div', { class: 'row' });
     const reset = el('button', { class: 'reset', type: 'button' }, 'リセット');
     resetRow.append(reset, el('span', null, 'このサイトで選び直した項目を消します'));
+    fix.append(sel, resetRow);
     const msg = el('p', { class: 'msg', role: 'status' });
-    body.append(sum, todo, nextRow, details, note, sel, resetRow, msg);
+    body.append(sum, note, todo, nextRow, details, fix, msg);
     // The question after a press on a click-to-fill field. Outside .body, so it shows while
     // the panel is collapsed too.
     const askBox = el('div', { class: 'ask', role: 'group', 'aria-label': '就活オートフィルの確認' });
@@ -995,7 +1004,7 @@
     select.addEventListener('change', trusted(() => preview(select.value)));
     apply.addEventListener('click', trusted(() => { if (apply.getAttribute('aria-disabled') !== 'true') onPick(select.value); }));
     reset.addEventListener('click', trusted(onReset));
-    return { host, box, short, toggle, sum, todo, next, nextNote, list, note, selInfo, select, apply, msg, askBox, askText, askHint, ok };
+    return { host, box, short, toggle, sum, todo, next, nextNote, list, note, fix, selInfo, select, apply, msg, askBox, askText, askHint, ok };
   }
 
   function counts() {
@@ -1012,9 +1021,11 @@
   // Each state has one name everywhere in the panel. Counts of zero are left out; the ones
   // the user has to act on are the large numbers.
   function countParts(c) {
+    const unseen = state.settings && state.settings.confirmClick ? state.unseen : 0;
     return [
-      ['入れた', c.filled, false], ['クリック待ち', c.click, true], ['自分で選ぶ', c.choose, true],
-      ['入らなかった', c.missed, true], ['元から入っていた', c.kept, false], ['見えない欄', state.unseen, false],
+      ['入れた', c.filled, false, 'filled'], ['クリック待ち', c.click, true, 'click'],
+      ['自分で選ぶ', c.choose, true, 'choose'], ['入らなかった', c.missed, true, 'missed'],
+      ['元から入っていた', c.kept, false, 'kept'], ['見えない欄', unseen, false, 'unseen'],
     ].filter(([, n]) => n > 0);
   }
 
@@ -1031,18 +1042,23 @@
     p.short.textContent = (act.length ? act : parts).map(([name, n]) => name + n).join('・') || '入れる欄なし';
     p.sum.textContent = '';
     if (!parts.length) p.sum.append('入れる欄が見つかりませんでした');
-    parts.forEach(([name, n, a], i) => p.sum.append(i ? '・' + name : name, el('b', a ? { class: 'act' } : null, String(n))));
-    if (state.unseen) p.sum.append('（入れていません）');
+    parts.forEach(([name, n, a, cls]) => {
+      const badge = el('span', { class: 'badge ' + cls }, name + ' ');
+      badge.append(el('b', a ? { class: 'act' } : null, String(n)));
+      p.sum.append(badge);
+    });
+    if (state.settings && state.settings.confirmClick && state.unseen) p.sum.append('（入れていません）');
     p.todo.textContent = [
-      c.click ? '青い点の枠の欄をクリックすると、入れるか聞きます。' : '',
+      c.click ? '青い点線の枠をクリックすると、入れるか確認します。' : '',
       c.choose ? '性別は自分で選んでください。' : '',
     ].join('');
     const left = c.click + c.choose + c.missed;
+    p.next.textContent = c.click ? '次の確認欄へ' : '次の未入力欄へ';
     p.next.setAttribute('aria-disabled', left ? 'false' : 'true');
-    p.nextNote.textContent = left ? (c.click ? 'クリック待ち・入らなかった欄へ順に移ります' : '入らなかった欄へ順に移ります') : '見直す欄はありません';
+    p.nextNote.textContent = left ? 'あと' + left + '件（クリックで移動）' : '見直す欄はありません';
     p.note.textContent = state.settings && state.settings.confirmClick
-      ? '緑の実線は入れた欄、青い点の枠はクリック待ちの欄、茶色の点線は入らなかった欄です。慎重モード中は生年月日・住所・電話を聞いてから入れます。送信の前に見直してください。'
-      : '緑の実線は入れた欄、茶色の点線は入らなかった欄です。送信の前に見直してください。';
+      ? '自動入力の結果です。緑＝入力済み／青い点線＝クリックで確認／茶色の点線＝未入力。送信前に見直してください。'
+      : '自動入力の結果です。緑の枠＝入力済み／茶色の点線＝未入力（手動で確認）。送信の前に見直してください。';
     p.list.textContent = '';
     const names = [...new Set(state.fields.filter((f) => f.status === 'filled').map((f) => C.SLOTS[f.slot]))];
     for (const name of names) p.list.append(el('li', null, name));
@@ -1258,6 +1274,7 @@
     if (!f || !p) return;
     if (state.ask && state.ask.f !== f) closeAsk();
     state.selected = f;
+    if (f.status !== 'click' && p.fix) p.fix.open = true;
     p.selInfo.textContent = '選んだ欄（ページの見出し）: ' + fieldLabel(f) + '\n' + (REASON[f.status] ? REASON[f.status](f) : '');
     p.select.disabled = false;
     const map = hasOwn(state.sites, state.host) ? state.sites[state.host] : {};

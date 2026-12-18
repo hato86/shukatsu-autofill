@@ -9,7 +9,7 @@
   const fillBtn = document.getElementById('fill');
 
   // Fields that read naturally at full width; the rest sit two per row.
-  const WIDE = new Set(['email', 'email2', 'github', 'street', 'building', 'addressKana', 'university', 'department', 'lab', 'research', 'homeStreet', 'homeBuilding']);
+  const WIDE = new Set(['email', 'email2', 'github', 'street', 'building', 'addressKana', 'university', 'universityKana', 'department', 'lab', 'research', 'homeStreet', 'homeBuilding']);
 
   // Set when the stored profile could not be read: saving now would replace it with blanks.
   let loadFailed = false;

@@ -9,7 +9,7 @@
     email: 'taro@example.com', email2: 'taro.m@example.jp', telMobile: '090-1234-5678', telHome: '03-1234-5678',
     postal: '160-0023', pref: '東京都', city: '新宿区', street: '西新宿1-2-3', building: 'ハイツ101',
     addressKana: 'トウキョウトシンジュククニシシンジュク', nearestStation: '新宿駅',
-    university: '架空大学', faculty: '工学部', department: '情報工学科', lab: '情報システム研究室', research: '自然言語処理', bunri: '理系', enroll: '2024-04', grad: '2027-03',
+    university: '架空大学', universityKana: 'カクウダイガク', schoolFounder: '国立', faculty: '工学部', department: '情報工学科', lab: '情報システム研究室', research: '自然言語処理', bunri: '理系', enroll: '2024-04', grad: '2027-03',
     github: 'https://github.com/taro-example',
     homePostal: '530-0001', homePref: '大阪府', homeCity: '大阪市北区', homeStreet: '梅田1-1-1', homeTel: '06-1111-2222',
   };

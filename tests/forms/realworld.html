@@ -31,6 +31,11 @@
     <td colspan="2"><input id="meik" size="8" data-expect="タロウ"></td>
   </tr>
   <tr>
+    <th>漢字氏名</th>
+    <td><span>漢字姓</span><input id="kj_sei" placeholder="漢字姓" data-expect="山田"></td>
+    <td colspan="2"><span>漢字名</span><input id="kj_mei" placeholder="漢字名" data-expect="太郎"></td>
+  </tr>
+  <tr>
     <th>郵便番号（必須）<p class="note">半角数字で入力してください。郵便番号から住所を自動入力できます。</p></th>
     <td><input id="z1" size="3" maxlength="3" data-click data-expect="160"></td>
     <td>-</td>
@@ -94,7 +99,7 @@
   <input type="url" id="gh" data-expect="https://github.com/taro-example">
 </div>
 
-<!-- 6. i-web style 学校情報 section: 学校区分 infers 大学; 学校名の頭文字 & クラブ・サークル must stay empty -->
+<!-- 6. i-web style 学校情報 section: 学校区分/設置区分/学校名の頭文字 fill cleanly; クラブ・サークル must stay empty -->
 <section>
   <h2>学校情報</h2>
   <table>
@@ -109,13 +114,13 @@
     <tr>
       <th>設置区分</th>
       <td>
-        <label><input type="radio" name="sec_k" value="1" data-expect="">国立</label>
+        <label><input type="radio" name="sec_k" value="1" id="sec_nat" data-expect="checked">国立</label>
         <label><input type="radio" name="sec_k" value="2" data-expect="">私立</label>
       </td>
     </tr>
     <tr>
       <th>学校名の頭文字</th>
-      <td><input id="u_init" data-expect=""></td>
+      <td><input id="u_init" data-expect="カ"></td>
     </tr>
     <tr>
       <th>ゼミ・研究室</th>

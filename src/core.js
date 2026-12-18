@@ -31,7 +31,9 @@
     { key: 'addressKana', label: '住所（カナ）', section: '現住所', example: 'トウキョウトシンジュククニシシンジュク' },
     { key: 'nearestStation', label: '最寄駅', section: '現住所', example: '新宿駅' },
     { key: 'university', label: '大学名', section: '学歴', example: '〇〇大学' },
+    { key: 'universityKana', label: '大学名（カナ）', section: '学歴', example: '〇〇ダイガク' },
     { key: 'schoolType', label: '学校種別', section: '学歴', options: ['', '大学', '大学院（修士）', '大学院（博士）', '高等専門学校', '短期大学', '専門学校'] },
+    { key: 'schoolFounder', label: '設置区分', section: '学歴', options: ['', '国立', '公立', '私立', '日本国外'] },
     { key: 'faculty', label: '学部', section: '学歴', example: '工学部' },
     { key: 'department', label: '学科・専攻', section: '学歴', example: '情報工学科' },
     { key: 'lab', label: '研究室・ゼミ', section: '学歴', example: '〇〇研究室' },
@@ -65,7 +67,8 @@
     pref: '都道府県', city: '市区町村', street: '町名・番地', building: '建物名・部屋番号',
     cityStreet: '市区町村と番地', cityRest: '市区町村以下（まとめて）', streetBuilding: '番地と建物名', prefCityStreet: '都道府県から番地まで',
     address: '住所（まとめて）', addressKana: '住所（カナ）', nearestStation: '最寄駅',
-    university: '大学名', schoolType: '学校種別', faculty: '学部', department: '学科・専攻', facultyDepartment: '学部・学科（まとめて）',
+    university: '大学名', universityKana: '大学名（カナ）', universityInitial: '学校名の頭文字',
+    schoolType: '学校種別', schoolFounder: '設置区分', faculty: '学部', department: '学科・専攻', facultyDepartment: '学部・学科（まとめて）',
     lab: '研究室・ゼミ', research: '研究テーマ・専門分野',
     grade: '学年', bunri: '文理',
     enroll: '入学年月', enrollYear: '入学年月（年）', enrollMonth: '入学年月（月）',
@@ -128,6 +131,7 @@
     // the fields under it, so "someone else" and "not personal data" use the close words only.
     // "大学院名" alone is skipped, but "大学・大学院名" (where 大学 appears separately) is the user's university.
     if (SKIP.test(close) || OTHER_PERSON.test(close) || (/大学院/.test(close) && !/大学(?!院)/.test(close))) return null;
+    if (/頭文字|イニシャル|initial/.test(close) && !/大学|学校|school|univ/.test(close)) return null;
 
     const fromAuto = classifyAutocomplete(auto);
     if (fromAuto) return fromAuto;
@@ -155,7 +159,7 @@
 
   // Not the user's own data, or not personal data at all.
   // "user" alone is not here: frameworks name fields user[email], user[last_name].
-  const SKIP = /fax|ファックス|ファクス|パスワード|password|captcha|検索|search|クーポン|coupon|ニックネーム|nickname|username|user ?id|login|ログイン|課程|(卒業|修了).{0,6}過程|頭文字|イニシャル|initial|設置区分|国公私立|学位|(大学|学校)の?所在地|(大学|学校).{0,4}(都道府県|住所)|対象年齢|応募年齢|クラブ|サークル|部活|課外活動|趣味|特技|資格|免許|toeic|toefl|英検|語学|賞罰|長所|短所|自己pr|志望|ガクチカ|アルバイト|職歴|職務経歴|配偶者|扶養|通勤時間|通学時間|居住形態|障がい|障害|配慮|健康|備考|自由記[述入載]|頑張った|力を入れた|学んだ|経験|エピソード|理由|動機|意気込み|抱負|アピール|質問|要望|メッセージ|コメント|感想|将来像|キャリアプラン/;
+  const SKIP = /fax|ファックス|ファクス|パスワード|password|captcha|検索|search|クーポン|coupon|ニックネーム|nickname|username|user ?id|login|ログイン|課程|(卒業|修了).{0,6}過程|学位|(大学|学校)の?所在地|(大学|学校).{0,4}(都道府県|住所)|対象年齢|応募年齢|クラブ|サークル|部活|課外活動|趣味|特技|資格|免許|toeic|toefl|英検|語学|賞罰|長所|短所|自己pr|志望|ガクチカ|アルバイト|職歴|職務経歴|配偶者|扶養|通勤時間|通学時間|居住形態|障がい|障害|配慮|健康|備考|自由記[述入載]|頑張った|力を入れた|学んだ|経験|エピソード|理由|動機|意気込み|抱負|アピール|質問|要望|メッセージ|コメント|感想|将来像|キャリアプラン/;
   // Other people (guardian, emergency contact...), other schools and wishes look like the user's
   // fields word for word; filling them with the user's data is wrong, so they are left alone.
   const OTHER_PERSON = /保護者|父|母|家族|親族|配偶者|緊急|保証人|推薦者|紹介者|指導教員|勤務先|会社|前職|高校|高等学校|中学|小学|出身(地|県|都道府県|高校)|希望|本籍|parent|guardian|emergency|father|mother|company|employer|highschool|high school|graduate school/;
@@ -201,6 +205,7 @@
     if (has(/入学|enroll|matriculat|nyugaku/, t)) return r('enroll', datePart(ctx.clues, ['enrollYear', 'enrollMonth', null]));
     if (has(/卒業|修了(予定|見込|年月)|graduat|(^| )grad|sotsugyo|卒年/, t)) return r('grad', datePart(ctx.clues, ['gradYear', 'gradMonth', null]));
     if (has(/文理|文系|理系|bunri/, t)) return r('bunri');
+    if (has(/設置区分|国公私立|国・公・私立/, t)) return r('schoolFounder');
     if (has(/学校(区分|種別|の種類)|(最終)?学歴区分/, t)) return r('schoolType');
     if (has(/(^| )(在籍)?学年( |$)|grade/, t)) return r('grade');
     if (has(/研究(テーマ|内容|概要|課題|領域)|専門分野|専攻分野|卒論|修論|卒業論文|修士論文|research ?(topic|theme|area|field)/, t)) return r('research');
@@ -208,6 +213,8 @@
     if (has(/学部|研究科|学群|faculty|gakubu/, t) && has(/学科|専攻|学類|専修|department|gakka/, t)) return r('facultyDepartment');
     if (has(/学科|専攻|学類|専修|department|major|gakka|senko/, t)) return r('department');
     if (has(/学部|研究科|学群|faculty|gakubu/, t)) return r('faculty');
+    if (has(/大学|学校|school|univ/, t) && has(/頭文字|イニシャル|initial/, t)) return r('universityInitial');
+    if (has(/大学|学校名|在籍校|出身校|school|univ/, t) && has(/フリガナ|ふりがな|カナ|かな|kana|furigana|yomi|読み|よみ/, t)) return r('universityKana');
     if (has(/大学|学校名|在籍校|出身校|最終学歴|school|univ|college|gakko|daigaku/, t) || token('学校', t)) return r('university');
     if (has(/ローマ字|romaji|(^| )roma|英字|alphabet|アルファベット|eiji/, t) ||
         (has(/英語表記|english/, t) && has(/名|name/, t))) {
@@ -216,7 +223,7 @@
     if (has(/フリガナ|ふりがな|カナ|かな|kana|furigana|yomi|読み|よみ/, t) || token('セイ|メイ|せい|めい', t)) {
       return r('nameKana', namePart(ctx.clues, 'Kana'));
     }
-    if (has(/氏名|名前|姓名|お名前|苗字|名字|shimei|namae|last ?name|first ?name|family ?name|given ?name|surname|(^| )lname|(^| )fname/, t) ||
+    if (has(/氏名|名前|姓名|お名前|苗字|名字|shimei|namae|last ?name|first ?name|family ?name|given ?name|surname|(^| )lname|(^| )fname|(漢字|全角|半角)の?(姓|名|セイ|メイ|せい|めい)|(^| )(kj|kn)?(sei|mei)( |$)/, t) ||
         token('姓|名|name|sei|mei', t)) {
       return r('name', namePart(ctx.clues, ''));
     }
@@ -298,13 +305,24 @@
   // for both boxes); the row is used only when it names exactly one of the two.
   function namePart(clues, suffix) {
     const LAST = '姓|せい|セイ|苗字|名字|みょうじ|surname', FIRST = '名|めい|メイ';
+    const LAST_CMP = /(漢字|全角|半角|カナ|かな|フリガナ|ふりがな|カタカナ|ひらがな|ローマ字|英字)の?(姓|せい|セイ)/;
+    const FIRST_CMP = /(漢字|全角|半角|カナ|かな|フリガナ|ふりがな|カタカナ|ひらがな|ローマ字|英字)の?(名|めい|メイ)/;
     const own = normalize([clues.own, clues.before].join(' '));
+    const near = normalize(clues.near);
     const attr = normalize(clues.attr);
+    const isLast = (s) => token(LAST, s) || LAST_CMP.test(s);
+    const isFirst = (s) => token(FIRST, s) || FIRST_CMP.test(s);
     // lname/fname only as their own word: "fullname" contains "lname".
-    if (token(LAST, own) || has(/last|family|surname|(^| )lname|(^| )sei( |$)|sei$/, attr)) return 'lastName' + suffix;
-    if (token(FIRST, own) || has(/first|given|(^| )fname|(^| )mei( |$)|mei$/, attr)) return 'firstName' + suffix;
+    if (isLast(own) && !isFirst(own)) return 'lastName' + suffix;
+    if (isFirst(own) && !isLast(own)) return 'firstName' + suffix;
+    if (has(/last|family|surname|(^| )lname|(^| )(kj|kn|rm)?sei( |$)|(sei)$/, attr)) return 'lastName' + suffix;
+    if (has(/first|given|(^| )fname|(^| )(kj|kn|rm)?mei( |$)|(mei)$/, attr)) return 'firstName' + suffix;
+    if (near) {
+      const nl = isLast(near), nf = isFirst(near);
+      if (nl !== nf) return (nl ? 'lastName' : 'firstName') + suffix;
+    }
     const row = normalize(clues.row);
-    const last = token(LAST, row), first = token(FIRST, row);
+    const last = isLast(row), first = isFirst(row);
     if (last !== first) return (last ? 'lastName' : 'firstName') + suffix;
     return null;
   }
@@ -633,6 +651,15 @@
       case 'homeAddress': out = join([v('homePref') + v('homeCity') + v('homeStreet'), v('homeBuilding')], ' '); break;
       case 'addressKana': out = kana(v('addressKana'), h); break;
       case 'facultyDepartment': out = join([v('faculty'), v('department')], ' '); break;
+      case 'universityKana': out = kana(v('universityKana'), h); break;
+      case 'universityInitial': {
+        if (v('schoolFounder') === '日本国外') { out = ''; break; }
+        const uk = v('universityKana').trim();
+        if (!uk) { out = ''; break; }
+        const k = kana(uk.normalize('NFKC'), h).replace(/\s+/g, '');
+        out = /^[ｦ-ﾝ][ﾞﾟ]/.test(k) ? k.slice(0, 2) : k.slice(0, 1);
+        break;
+      }
       case 'schoolType': {
         out = v('schoolType');
         if (!out) {
@@ -742,6 +769,12 @@
       if (/高等専門/.test(want)) return list.findIndex((o) => /高等専門|高専/.test(o.t));
       if (/短期大学/.test(want)) return list.findIndex((o) => /短期大学|短大/.test(o.t));
       if (/専門/.test(want)) return list.findIndex((o) => /専門(学校)?|専修/.test(o.t) && !/高等専門/.test(o.t));
+    }
+    if (slot === 'schoolFounder') {
+      if (want === '国立') return list.findIndex((o) => /^国立|国公立/.test(o.t));
+      if (want === '公立') return list.findIndex((o) => /^公立|国公立/.test(o.t));
+      if (want === '私立') return list.findIndex((o) => /^私立/.test(o.t));
+      if (/日本国外|海外|外国/.test(want)) return list.findIndex((o) => /日本国外|海外|外国/.test(o.t));
     }
     if (slot === 'faculty' || slot === 'department') {
       const stem = want.replace(/(学部|研究科|学群|学科|専攻|学類)$/, '');
