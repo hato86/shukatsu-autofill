@@ -478,6 +478,24 @@ test('i-web 学校情報 section traps: 学校名の頭文字, クラブ・サ�
   assert.equal(C.valueFor('schoolType', { university: '架空大学' }, {}), '大学');
   assert.equal(C.valueFor('schoolType', { university: '架空大学大学院' }, {}), '大学院（修士）');
 });
+test('recheck: school location is not the home address; age, enrollment date; placeholder examples do not override the heading', () => {
+  assert.equal(base({ near: '大学所在地（都道府県）' }), null);
+  assert.equal(base({ near: '学校の所在地' }), null);
+  assert.equal(base({ near: '年齢' }), 'age');
+  assert.equal(C.valueFor('age', { birth: '2003-04-05' }, { today: '2026-04-04' }), '22');
+  assert.equal(C.valueFor('age', { birth: '2003-04-05' }, { today: '2026-04-05' }), '23');
+  assert.deepEqual(C.classify({ near: '入学年月', after: '年', optionRange: { min: 2018, max: 2026 } }), { base: 'enroll', part: 'enrollYear' });
+  assert.equal(C.valueFor('enrollYear', { enroll: '2024-04' }, {}), '2024');
+  assert.equal(C.valueFor('enroll', { enroll: '2024-04' }, { type: 'month' }), '2024-04');
+  assert.equal(C.matchOption(opts(['選択', '2023年4月', '2024年4月']), 'enroll', '2024/04'), 2);
+  assert.equal(base({ near: '住所（番地・建物名）', own: '例）1-2-3 〇〇マンション101' }), 'streetBuilding');
+  assert.equal(C.needsClick('age'), true);
+  assert.equal(base({ near: '大学で頑張ったこと', type: 'textarea' }), null);
+  assert.equal(base({ near: '大学のゼミ・授業で学んだこと', type: 'textarea' }), null);
+  assert.equal(base({ near: '大学名', type: 'textarea' }), null);
+  assert.equal(base({ near: '現住所', type: 'textarea' }), 'address');
+  assert.equal(base({ near: '研究テーマ', type: 'textarea' }), 'research');
+});
 
 console.log(passed + ' passed, ' + failures.length + ' failed');
 if (failures.length) { console.log(failures.map((f) => '  x ' + f).join('\n')); process.exit(1); }

@@ -44,6 +44,7 @@
     collapsed: null,
     unseen: 0,           // recognised fields of the form that were dropped as hidden
     ask: null,           // { f, run } while the panel asks whether to fill a pressed field
+    stopWatch: null,     // cancels the short post-fill watcher (AjaxZip3 / dependent selects)
   };
 
   // ---- reading the page -------------------------------------------------------------
@@ -1060,6 +1061,7 @@
   // Closing keeps the outlines so the user can still see what to check. Clicks no longer
   // fill, so the "click to fill" outlines go.
   function closePanel() {
+    if (state.stopWatch) { state.stopWatch(); state.stopWatch = null; }
     document.removeEventListener('pointerdown', onUserPointer, true);
     document.removeEventListener('click', onUserPointer, true);
     if (state.panel) state.panel.host.remove();
@@ -1352,7 +1354,63 @@
 
   // ---- main -------------------------------------------------------------------------
 
+  // Brief post-fill watcher (1.5s) for real-site async scripts triggered by our own fill:
+  // 1) Dependent <select>s (e.g. faculty -> department, pref -> city) whose options load after change.
+  // 2) Postal lookups (e.g. AjaxZip3) that overwrite an address box with only "市区町村+町名", wiping 番地.
+  // Never overwrites any field the user touched with a trusted event.
+  const ADDR_RESTORE_SLOT = /^(home)?(city|street|cityStreet|cityRest|streetBuilding|prefCityStreet|address)$/;
+  function watchPostFill() {
+    if (state.stopWatch) { state.stopWatch(); state.stopWatch = null; }
+    const pendingSelects = state.fields.filter((f) => f.kind === 'select' && f.status === 'nomatch');
+    const filledPostal = state.fields.some((f) => f.status === 'filled' && /^(home)?postal/.test(f.slot || ''));
+    const filledAddrs = filledPostal
+      ? state.fields.filter((f) => f.kind === 'text' && f.status === 'filled' && ADDR_RESTORE_SLOT.test(f.slot || ''))
+        .map((f) => ({ f, want: state.filled.get(f.els[0]) || '' })).filter((x) => x.want.length > 0)
+      : [];
+    if (!pendingSelects.length && !filledAddrs.length) return;
+
+    const touched = new WeakSet();
+    const onTouch = (e) => { if (e.isTrusted && e.target) touched.add(e.target); };
+    document.addEventListener('input', onTouch, true);
+    document.addEventListener('keydown', onTouch, true);
+    document.addEventListener('change', onTouch, true);
+
+    const retry = () => {
+      let changed = false;
+      for (const f of pendingSelects) {
+        const el = f.els[0];
+        if (f.status !== 'nomatch' || !el.isConnected || touched.has(el) || !isEmpty(f)) continue;
+        const st = fillField(f);
+        if (st === 'filled') { f.status = 'filled'; mark(f); changed = true; }
+      }
+      for (const item of filledAddrs) {
+        const el = item.f.els[0];
+        if (!el.isConnected || touched.has(el)) continue;
+        const cur = el.value;
+        // Restore only if a page script shortened our fuller address to a prefix (e.g. "新宿区西新宿1-2-3" -> "新宿区西新宿").
+        if (cur && cur.length < item.want.length && item.want.startsWith(cur)) {
+          if (fillField(item.f) === 'filled') { mark(item.f); changed = true; }
+        }
+      }
+      if (changed) refreshPanel();
+    };
+
+    const obs = pendingSelects.length && typeof MutationObserver === 'function' ? new MutationObserver(retry) : null;
+    if (obs) for (const f of pendingSelects) obs.observe(f.els[0], { childList: true });
+    const t1 = setTimeout(retry, 450);
+    const t2 = setTimeout(retry, 950);
+    const done = setTimeout(() => { if (state.stopWatch) { state.stopWatch(); state.stopWatch = null; } }, 1500);
+    state.stopWatch = () => {
+      clearTimeout(t1); clearTimeout(t2); clearTimeout(done);
+      if (obs) obs.disconnect();
+      document.removeEventListener('input', onTouch, true);
+      document.removeEventListener('keydown', onTouch, true);
+      document.removeEventListener('change', onTouch, true);
+    };
+  }
+
   async function run() {
+    if (state.stopWatch) { state.stopWatch(); state.stopWatch = null; }
     try {
       await load();
     } catch (err) {
@@ -1394,6 +1452,7 @@
       mark(f);
     }
     showPanel();
+    if (!cautious) watchPostFill();
     if (!Object.keys(state.profile).length) {
       setMsg('プロフィールがまだありません。ツールバーの拡張機能ボタンから登録してください。');
     }

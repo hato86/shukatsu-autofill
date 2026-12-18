@@ -186,6 +186,13 @@ async function harnessPage(browser, name, viewport) {
       await page.close();
     });
 
+    await test('ajaxzip: keeps full address after AjaxZip3 overwrites it and fills dependent selects loaded asynchronously', async () => {
+      const page = await harnessPage(browser, 'ajaxzip.html');
+      await wait(650);
+      eq(await page.evaluate(readExpect, false), [], 'ajaxzip after async scripts');
+      await page.close();
+    });
+
     await test('realworld: fills inputs inside an open shadow root too', async () => {
       const page = await harnessPage(browser, 'realworld.html');
       const v = await page.evaluate(() => document.getElementById('shadow-host').shadowRoot.getElementById('s_mail').value);

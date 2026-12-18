@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>テスト: 郵便番号からの住所自動入力（AjaxZip3 風）と、連動するプルダウン</title>
+<style>
+  body { font-family: sans-serif; margin: 16px; max-width: 520px; }
+  th { text-align: left; background: #eef; padding: 6px; }
+  td { padding: 6px; }
+  #result { white-space: pre; background: #ffe; padding: 8px; }
+</style>
+</head>
+<body>
+<!-- Real sites wire AjaxZip3 to the postal box: a moment after keyup it overwrites the
+     prefecture and puts only "市区町村+町名" into the address box, wiping the 番地 we put in.
+     The faculty select fills the department select only after a change event and a delay. -->
+<h1>エントリー</h1>
+<form onsubmit="document.title='SUBMITTED';return false;">
+<table>
+  <tr><th>郵便番号</th><td><input id="zip" onkeyup="lookup()" data-expect="1600023"></td></tr>
+  <tr><th>都道府県</th><td><select id="pref" data-expect="東京都"><option value="">選択</option><option>北海道</option><option>東京都</option><option>大阪府</option></select></td></tr>
+  <tr><th>住所</th><td><input id="addr" size="40" data-expect="新宿区西新宿1-2-3"></td></tr>
+  <tr><th>建物名</th><td><input id="bldg" data-expect="ハイツ101"></td></tr>
+  <tr><th>学部</th><td><select id="fac" onchange="loadDept()" data-expect="工学部"><option value="">選択</option><option>文学部</option><option>工学部</option></select></td></tr>
+  <tr><th>学科</th><td><select id="dept" data-expect="情報工学科"><option value="">学部を先に選んでください</option></select></td></tr>
+</table>
+</form>
+<script>
+  function lookup() {
+    setTimeout(() => {
+      document.getElementById('pref').value = '東京都';
+      document.getElementById('addr').value = '新宿区西新宿';
+    }, 300);
+  }
+  function loadDept() {
+    setTimeout(() => {
+      const d = document.getElementById('dept');
+      d.innerHTML = '<option value="">選択</option><option>機械工学科</option><option>情報工学科</option>';
+    }, 300);
+  }
+</script>
+<pre id="result">running</pre>
+<script src="harness.js"></script>
+<script src="../../src/core.js"></script>
+<script src="../../src/fill.js"></script>
+</body>
+</html>

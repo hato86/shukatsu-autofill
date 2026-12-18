@@ -38,6 +38,7 @@
     { key: 'research', label: '研究テーマ・専門分野', section: '学歴', example: '情報科学（機械学習など）' },
     { key: 'grade', label: '学年', section: '学歴', options: ['', '学部1年', '学部2年', '学部3年', '学部4年', '修士1年', '修士2年', '博士1年', '博士2年', '博士3年', '高専4年', '高専5年'] },
     { key: 'bunri', label: '文理', section: '学歴', options: ['', '文系', '理系'] },
+    { key: 'enroll', label: '入学年月', section: '学歴', type: 'month' },
     { key: 'grad', label: '卒業予定', section: '学歴', type: 'month' },
     { key: 'github', label: 'GitHub / ポートフォリオURL', section: '連絡先', type: 'url', example: 'https://github.com/username' },
     { key: 'homePostal', label: '郵便番号', section: '帰省先', example: '530-0001' },
@@ -56,7 +57,7 @@
     fullNameKana: 'フリガナ（まとめて）', lastNameKana: 'セイ', firstNameKana: 'メイ',
     fullNameRoma: 'ローマ字（まとめて）', lastNameRoma: '姓（ローマ字）', firstNameRoma: '名（ローマ字）',
     birth: '生年月日', birthYear: '生年月日（年）', birthMonth: '生年月日（月）', birthDay: '生年月日（日）',
-    gender: '性別',
+    age: '年齢', gender: '性別',
     email: 'メール', emailConfirm: 'メール（確認用）', email2: 'サブのメール', github: 'GitHub / ポートフォリオURL',
     telMobile: '携帯電話', telMobile1: '携帯電話（1つ目）', telMobile2: '携帯電話（2つ目）', telMobile3: '携帯電話（3つ目）',
     telHome: '自宅電話', telHome1: '自宅電話（1つ目）', telHome2: '自宅電話（2つ目）', telHome3: '自宅電話（3つ目）',
@@ -66,7 +67,9 @@
     address: '住所（まとめて）', addressKana: '住所（カナ）', nearestStation: '最寄駅',
     university: '大学名', schoolType: '学校種別', faculty: '学部', department: '学科・専攻', facultyDepartment: '学部・学科（まとめて）',
     lab: '研究室・ゼミ', research: '研究テーマ・専門分野',
-    grade: '学年', bunri: '文理', grad: '卒業予定', gradYear: '卒業予定（年）', gradMonth: '卒業予定（月）',
+    grade: '学年', bunri: '文理',
+    enroll: '入学年月', enrollYear: '入学年月（年）', enrollMonth: '入学年月（月）',
+    grad: '卒業予定', gradYear: '卒業予定（年）', gradMonth: '卒業予定（月）',
     homePostal: '帰省先 郵便番号', homePostal1: '帰省先 郵便番号（前3桁）', homePostal2: '帰省先 郵便番号（後4桁）',
     homePref: '帰省先 都道府県', homeCity: '帰省先 市区町村', homeStreet: '帰省先 町名・番地',
     homeBuilding: '帰省先 建物名', homeCityStreet: '帰省先 市区町村と番地', homeCityRest: '帰省先 市区町村以下（まとめて）',
@@ -77,7 +80,7 @@
   // How a base splits when the form uses several boxes for it.
   const PARTS = {
     name: ['lastName', 'firstName'], nameKana: ['lastNameKana', 'firstNameKana'], nameRoma: ['lastNameRoma', 'firstNameRoma'],
-    birth: ['birthYear', 'birthMonth', 'birthDay'], grad: ['gradYear', 'gradMonth'],
+    birth: ['birthYear', 'birthMonth', 'birthDay'], enroll: ['enrollYear', 'enrollMonth'], grad: ['gradYear', 'gradMonth'],
     postal: ['postal1', 'postal2'], homePostal: ['homePostal1', 'homePostal2'],
     telMobile: ['telMobile1', 'telMobile2', 'telMobile3'], telHome: ['telHome1', 'telHome2', 'telHome3'],
     homeTel: ['homeTel1', 'homeTel2', 'homeTel3'],
@@ -134,19 +137,25 @@
     // When one cell holds several sub-fields (e.g. <th>現住所</th><td>〒 [ ] 都道府県 [ ] 電話番号 [ ]</td>),
     // the sub-field's own inline label decides first unless the heading qualifies name/address script (カナ / ローマ字).
     const qualified = /カナ|かな|フリガナ|ふりがな|ガナ|がな|kana|furigana|ローマ字|romaji|(^| )roma|英字|alphabet|アルファベット/.test(near);
-    const fromOwn = own && !qualified ? baseFrom(own, { all: close, clues, home }) : null;
+    const ownIsExample = /^例(\s|[：:)）])|〇〇/.test(String(clues.own || '').trim());
+    const fromOwn = own && !qualified && !ownIsExample ? baseFrom(own, { all: close, clues, home }) : null;
     const nearKnown = baseFrom(near + ' ' + own, { all: close, clues, home });
     const rowUsable = !near || QUALIFIER_ONLY.test(near);
-    return fromOwn ||
+    const res = fromOwn ||
       nearKnown ||
       (rowUsable ? baseFrom(row + ' ' + own, { all, clues, home }) : null) ||
       baseFrom(attr, { all, clues, home }) || baseFromOptions(opts, { home }) ||
       baseFromType(clues, { all, home });
+    // Multi-line <textarea> is almost always an essay or free-text prompt; only allow address or research/lab.
+    if (res && clues.type === 'textarea' && !TEXTAREA_BASE.test(res.base)) return null;
+    return res;
   }
+
+  const TEXTAREA_BASE = /^((home)?(address|city|street|prefCityStreet)|addressKana|research|lab)/i;
 
   // Not the user's own data, or not personal data at all.
   // "user" alone is not here: frameworks name fields user[email], user[last_name].
-  const SKIP = /fax|ファックス|ファクス|パスワード|password|captcha|検索|search|クーポン|coupon|ニックネーム|nickname|username|user ?id|login|ログイン|課程|(卒業|修了).{0,6}過程|頭文字|イニシャル|initial|設置区分|国公私立|学位|クラブ|サークル|部活|課外活動|趣味|特技|資格|免許|toeic|toefl|英検|語学|賞罰|長所|短所|自己pr|志望|ガクチカ|アルバイト|職歴|職務経歴|配偶者|扶養|通勤時間|通学時間|居住形態|障がい|障害|配慮|健康|備考|自由記[述入載]/;
+  const SKIP = /fax|ファックス|ファクス|パスワード|password|captcha|検索|search|クーポン|coupon|ニックネーム|nickname|username|user ?id|login|ログイン|課程|(卒業|修了).{0,6}過程|頭文字|イニシャル|initial|設置区分|国公私立|学位|(大学|学校)の?所在地|(大学|学校).{0,4}(都道府県|住所)|対象年齢|応募年齢|クラブ|サークル|部活|課外活動|趣味|特技|資格|免許|toeic|toefl|英検|語学|賞罰|長所|短所|自己pr|志望|ガクチカ|アルバイト|職歴|職務経歴|配偶者|扶養|通勤時間|通学時間|居住形態|障がい|障害|配慮|健康|備考|自由記[述入載]|頑張った|力を入れた|学んだ|経験|エピソード|理由|動機|意気込み|抱負|アピール|質問|要望|メッセージ|コメント|感想|将来像|キャリアプラン/;
   // Other people (guardian, emergency contact...), other schools and wishes look like the user's
   // fields word for word; filling them with the user's data is wrong, so they are left alone.
   const OTHER_PERSON = /保護者|父|母|家族|親族|配偶者|緊急|保証人|推薦者|紹介者|指導教員|勤務先|会社|前職|高校|高等学校|中学|小学|出身(地|県|都道府県|高校)|希望|本籍|parent|guardian|emergency|father|mother|company|employer|highschool|high school|graduate school/;
@@ -187,7 +196,9 @@
       return r('telMobile');
     }
     if (has(/生年月日|生まれ|(^|[^学])生年|誕生|birth|bday|dob|seinengappi/, t)) return r('birth', datePart(ctx.clues, ['birthYear', 'birthMonth', 'birthDay']));
+    if (has(/(^| )満?年齢( |$)|(^| )age( |$)/, t)) return r('age');
     if (has(/性別|gender|(^| )sex|seibetsu/, t)) return r('gender');
+    if (has(/入学|enroll|matriculat|nyugaku/, t)) return r('enroll', datePart(ctx.clues, ['enrollYear', 'enrollMonth', null]));
     if (has(/卒業|修了(予定|見込|年月)|graduat|(^| )grad|sotsugyo|卒年/, t)) return r('grad', datePart(ctx.clues, ['gradYear', 'gradMonth', null]));
     if (has(/文理|文系|理系|bunri/, t)) return r('bunri');
     if (has(/学校(区分|種別|の種類)|(最終)?学歴区分/, t)) return r('schoolType');
@@ -426,7 +437,7 @@
   // Plan 2: items that could hurt if a page collected them through a field the user cannot
   // see go only into a field the user clicked. Names, school and e-mail are filled at once.
   function needsClick(slot) {
-    return typeof slot === 'string' && /^(birth|gender|postal|pref|city|street|building|address|tel|home)/.test(slot);
+    return typeof slot === 'string' && /^(birth|age|gender|postal|pref|city|street|building|address|tel|home)/.test(slot);
   }
 
   // Keys that identify a field across visits, for the per-site choices.
@@ -568,13 +579,25 @@
       case 'fullNameRoma': out = romaCase(join([v('lastNameRoma'), v('firstNameRoma')], nameSep(h, ' ')), h); break;
       case 'lastNameRoma': case 'firstNameRoma': out = romaCase(v(slot), h); break;
       case 'birth': out = formatDate(parseDate(v('birth')), h, true); break;
-      case 'birthYear': case 'birthMonth': case 'birthDay': case 'gradYear': case 'gradMonth': {
-        const d = parseDate(v(slot.startsWith('birth') ? 'birth' : 'grad'));
+      case 'age': {
+        const d = parseDate(v('birth'));
+        if (!d || !d.d) return null;
+        const ref = h.today ? parseDate(h.today) : (() => { const n = new Date(); return { y: String(n.getFullYear()), m: String(n.getMonth() + 1), d: String(n.getDate()) }; })();
+        if (!ref) return null;
+        let a = Number(ref.y) - Number(d.y);
+        if (Number(ref.m) < Number(d.m) || (Number(ref.m) === Number(d.m) && Number(ref.d) < Number(d.d))) a--;
+        out = a >= 0 && a < 130 ? String(a) : '';
+        break;
+      }
+      case 'birthYear': case 'birthMonth': case 'birthDay': case 'enrollYear': case 'enrollMonth': case 'gradYear': case 'gradMonth': {
+        const src = slot.startsWith('birth') ? 'birth' : slot.startsWith('enroll') ? 'enroll' : 'grad';
+        const d = parseDate(v(src));
         if (!d) return null;
         const n = /Year$/.test(slot) ? d.y : /Month$/.test(slot) ? d.m : d.d;
         out = /Year$/.test(slot) || !wantsPad(h) ? n : pad2(n);
         break;
       }
+      case 'enroll': out = formatDate(parseDate(v('enroll')), h, false); break;
       case 'grad': out = formatDate(parseDate(v('grad')), h, false); break;
       case 'email': case 'emailConfirm': out = v('email'); break;
       case 'postal': case 'homePostal': {
@@ -668,7 +691,7 @@
     const list = options.map((o) => ({ v: normalize(o.value), t: normalize(o.text) }));
     let i = list.findIndex((o) => o.t === want || o.v === want);
     if (i >= 0) return i;
-    if (slot === 'grad') {
+    if (slot === 'grad' || slot === 'enroll') {
       const p = parseDate(value);
       if (p) {
         const y = Number(p.y), m = Number(p.m);
